@@ -21,35 +21,24 @@ from fastapi.responses import JSONResponse, HTMLResponse, RedirectResponse, File
 from dotenv import load_dotenv
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
-from ai_brain import evaluate_signal
-from trade_scoring import score_signal
 from alerts import send_trade_alert
 from paper_executor import PaperExecutor, DB_PATH as PAPER_DB_PATH
 import migrations
 from db_backup import daily_backup_loop, list_backups, resolve_backup, restore_if_requested
-from memory import Memory
 from news_checker import is_news_blackout
 from scanner import start_scanner
-from fee_tracker import FeeTracker
-from outcome_labeler import OutcomeLabeler
+from noise_strategy import NOISE_CONFIG, STRATEGY_NAME
 # trade_monitor_agent_loop is the single owner of trade closing: it covers all
 # 8 traded symbols and handles BE-moves and partial TP1 exits. auto_labeler.py
 # used to duplicate that job for XAUUSD/ES/NQ/CL with different TP/SL logic and
 # no coordination; it was left un-started to stop the two racing, and has now
 # been deleted so it can't be switched back on by accident.
-from auto_calibrate import calibration_loop
-from daily_briefing import briefing_scheduler
-from intel_agent import intel_agent_loop
 from market_hours import is_market_open
-from regime_agent import regime_agent_loop
-from risk_agent import risk_agent_loop, check_correlation_risk
 from trade_monitor_agent import trade_monitor_agent_loop
-from agent_context import context
 from dedupe_lib import (
     backup_db as dupe_backup_db,
     find_duplicate_groups,
     delete_duplicates,
-    refresh_strategy_stats,
     build_preview,
 )
 
@@ -70,8 +59,11 @@ log = logging.getLogger(__name__)
 
 MODE            = os.getenv("MODE", "paper").lower()
 PHASE           = int(os.getenv("PHASE", "2"))
-ALLOWED_SYMBOLS = set(os.getenv("ALLOWED_SYMBOLS", "XAUUSD,ES,NQ,CL,EURUSD,GBPUSD,USDJPY,AUDUSD").split(","))
-MAX_CONCURRENT  = int(os.getenv("MAX_CONCURRENT_POSITIONS", "2"))
+# The bot trades one strategy on one market. Anything else sent to /webhook is rejected.
+ALLOWED_SYMBOLS    = set(NOISE_CONFIG["symbols"])
+ALLOWED_STRATEGIES = {STRATEGY_NAME}
+MAX_CONCURRENT     = int(NOISE_CONFIG["max_open_trades"])
+NO_CIRCUIT_BREAKER = {"status": "green", "reason": "fee_tracker circuit breaker removed; daily limits enforced in /webhook"}
 WEBHOOK_SECRET  = os.getenv("WEBHOOK_SECRET", "hayden_private_key")
 ADMIN_SECRET    = os.getenv("ADMIN_SECRET", "")
 
@@ -234,15 +226,13 @@ restore_if_requested(PAPER_DB_PATH)   # only acts if RESTORE_FROM is set (see do
 MIGRATION_REPORT = migrations.run_migrations(PAPER_DB_PATH)
 
 executor = PaperExecutor()
-memory   = Memory()
-labeler  = OutcomeLabeler()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     log.info(
-        f"Starting Hayden Multi-Market Bot | MODE={MODE.upper()} | PHASE={PHASE} "
-        f"| Symbols={ALLOWED_SYMBOLS} | Port=8000"
+        f"Starting Hayden Bot | MODE={MODE.upper()} | PHASE={PHASE} "
+        f"| strategy={STRATEGY_NAME} | symbols={sorted(ALLOWED_SYMBOLS)} | Port=8000"
     )
     if _SECRET_KEY_IS_EPHEMERAL:
         log.warning(
@@ -257,19 +247,12 @@ async def lifespan(app: FastAPI):
         f"| closed_trades={MIGRATION_REPORT['after']['closed_trades']} "
         f"| net_pnl={MIGRATION_REPORT['after']['net_pnl']}"
     )
-    asyncio.create_task(intel_agent_loop())
-    asyncio.create_task(regime_agent_loop())
-    asyncio.create_task(risk_agent_loop())
     asyncio.create_task(trade_monitor_agent_loop())
     asyncio.create_task(start_scanner())
-    asyncio.create_task(calibration_loop())
-    asyncio.create_task(briefing_scheduler())
     asyncio.create_task(daily_backup_loop())
     # trade_monitor_agent_loop (started above) is the sole owner of closing.
     yield
     executor.close()
-    memory.close()
-    labeler.close()
     log.info("Bot shutdown complete.")
 
 
@@ -278,175 +261,91 @@ app = FastAPI(lifespan=lifespan)
 
 @app.post("/webhook")
 async def webhook(request: Request):
+    """Signals from scanner.py (or a manual alert). Only noise_momentum on NQ is accepted.
+    Checks: secret, strategy/symbol, price + stop sanity, duplicate, market hours,
+    news blackout, max 1 open trade, daily trade/loss limits -> paper trade."""
     body = await request.body()
     try:
         signal = json.loads(body)
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid JSON")
 
-    # Secret check — scanner sends secret automatically, TradingView alerts must include it
     if signal.get("secret") != WEBHOOK_SECRET:
         log.warning("Webhook rejected: invalid secret")
         raise HTTPException(status_code=401, detail="Unauthorized")
 
-    symbol = signal.get("symbol", "").upper()
-    if symbol not in ALLOWED_SYMBOLS:
-        return JSONResponse({"status": "ignored", "reason": f"{symbol} not allowed"})
+    symbol    = str(signal.get("symbol", "")).upper()
+    strategy  = str(signal.get("strategy", "")).lower()
+    direction = str(signal.get("direction", signal.get("action", ""))).lower()
+    direction = {"long": "buy", "short": "sell"}.get(direction, direction)
 
-    direction = signal.get("direction", signal.get("action", "buy"))
-    strategy  = signal.get("strategy", "unknown")
-    timeframe = signal.get("timeframe", "5m")
+    if strategy not in ALLOWED_STRATEGIES or symbol not in ALLOWED_SYMBOLS:
+        log.warning(f"WEBHOOK REJECTED: strategy={strategy!r} symbol={symbol!r} — this bot only trades "
+                    f"{sorted(ALLOWED_STRATEGIES)} on {sorted(ALLOWED_SYMBOLS)}")
+        return JSONResponse({"status": "rejected",
+                             "reason": f"only {STRATEGY_NAME} on {','.join(sorted(ALLOWED_SYMBOLS))} is accepted"})
+    if direction not in ("buy", "sell"):
+        log.warning(f"WEBHOOK REJECTED: bad direction {direction!r}")
+        return JSONResponse({"status": "rejected", "reason": "direction must be buy/sell (or long/short)"})
+
     try:
         price = float(signal.get("price", 0))
+        stop  = float(signal.get("stop", 0))
     except (TypeError, ValueError):
-        price = 0.0
+        price, stop = 0.0, 0.0
     if price <= 0:
-        # Previously a missing/malformed price silently became 0.0 and was
-        # used as the real entry_price — opening a trade at price 0 instead
-        # of rejecting the signal.
         log.warning(f"Webhook rejected: invalid/missing price for {symbol} ({signal.get('price')!r})")
         return JSONResponse({"status": "ignored", "reason": "invalid or missing price"})
+    if stop <= 0 or (direction == "buy" and stop >= price) or (direction == "sell" and stop <= price):
+        log.warning(f"Webhook rejected: stop {signal.get('stop')!r} is not on the losing side of {price}")
+        return JSONResponse({"status": "ignored", "reason": "invalid or missing stop"})
 
-    # Dedupe — TradingView sometimes fires the same alert twice within seconds,
-    # which used to create duplicate trades with different Trade IDs.
     fingerprint = _signal_fingerprint(symbol, strategy, direction, price)
     if _is_duplicate_signal(fingerprint):
-        log.warning(
-            f"DUPLICATE SIGNAL REJECTED: {symbol} {direction} {strategy} @ {price} "
-            f"(matched a signal received within the last {DEDUPE_WINDOW_SECONDS}s)"
-        )
+        log.warning(f"DUPLICATE SIGNAL REJECTED: {symbol} {direction} {strategy} @ {price}")
         return JSONResponse({"status": "duplicate_ignored"})
 
-    # Re-entry cooldown — the fingerprint dedupe above only catches an exact
-    # price match within DEDUPE_WINDOW_SECONDS (10s), which is meant for
-    # TradingView literally double-firing the same alert. It does NOT catch
-    # the scanner (or a resent alert) re-detecting the same structure/move
-    # minutes later at a slightly different price — which is a distinct
-    # signal by that definition but still re-enters a symbol+strategy we
-    # already just traded. scanner.py has its own 30-minute cooldown, but it
-    # lives only in that process's memory and is wiped by any restart, or
-    # skipped entirely if the scanner's own webhook POST times out before
-    # this handler responds (both have happened). This check reads
-    # paper_trades directly — the durable source of truth — so it holds even
-    # if those in-memory guards fail.
-    COOLDOWN_MINUTES = 20
-    recent = executor.get_recent_or_open_trade(symbol, strategy, cooldown_minutes=COOLDOWN_MINUTES)
-    if recent:
-        log.warning(
-            f"RE-ENTRY BLOCKED: {symbol}/{strategy} — {recent['status']} trade "
-            f"{recent['trade_id']} still within {COOLDOWN_MINUTES}min cooldown"
-        )
-        return JSONResponse({
-            "status": "ignored",
-            "reason": f"cooldown active for {symbol}/{strategy} ({recent['status']} trade {recent['trade_id']})",
-        })
-
-    # Weekend guard — no AI calls on weekends
     if not is_market_open():
         return JSONResponse({"status": "ignored", "reason": "weekend — markets closed"})
 
-    # News blackout check — is_news_blackout() does a blocking httpx.get()
-    # (up to 8s) on a cache miss. Called directly, that stalls the entire
-    # event loop (every other request + all background agent loops) for up
-    # to 8 seconds. Push it to a thread so only this request waits.
+    # is_news_blackout() can block up to 8s on a cache miss — keep it off the event loop.
     if await asyncio.to_thread(is_news_blackout, symbol):
         log.info(f"Trade blocked for {symbol}: news blackout active")
         return JSONResponse({"status": "ignored", "reason": "news blackout"})
 
-    # Concurrent position limit
-    if executor.get_open_count() >= MAX_CONCURRENT:
-        log.info(f"Trade blocked: {executor.get_open_count()}/{MAX_CONCURRENT} positions open")
-        return JSONResponse({"status": "ignored", "reason": f"max concurrent positions ({MAX_CONCURRENT}) reached"})
+    day = executor.get_strategy_day_counts(strategy)
+    if day["losses"] >= NOISE_CONFIG["max_losses_per_day"]:
+        log.info(f"Trade blocked: {day['losses']} losses today (limit {NOISE_CONFIG['max_losses_per_day']})")
+        return JSONResponse({"status": "ignored", "reason": "daily loss limit reached"})
+    if day["trades"] >= NOISE_CONFIG["max_trades_per_day"]:
+        log.info(f"Trade blocked: {day['trades']} trades today (limit {NOISE_CONFIG['max_trades_per_day']})")
+        return JSONResponse({"status": "ignored", "reason": "daily trade limit reached"})
 
-    # Circuit breaker check
-    ft = FeeTracker()
-    cb = ft.get_circuit_breaker_status()
-    ft.close()
-    if cb["status"] == "red":
-        log.warning(f"Trade blocked by circuit breaker: {cb['reason']}")
-        return JSONResponse({"status": "ignored", "reason": f"circuit breaker: {cb['reason']}"})
-
-    # Correlation risk check
-    open_positions = executor.get_open_trades()
-    corr = check_correlation_risk(symbol, direction, open_positions)
-    if not corr["allowed"]:
-        return JSONResponse({"status": "ignored", "reason": corr["reason"]})
-
-    # AI brain evaluation — enriched with live agent context
-    ai_ctx = {
-        "open_trades":        executor.get_open_count(),
-        "mode":               MODE,
-        "phase":              PHASE,
-        **context.get_ai_context(symbol),
-        **memory.get_context(symbol),
-    }
-    try:
-        ai_result = await evaluate_signal(symbol, direction, price, strategy, timeframe, ai_ctx)
-        ai_confidence = ai_result.get("confidence", 0.5)
-    except Exception as e:
-        log.warning(f"AI brain failed: {e}")
-        ai_result = {"confidence": 0.5, "regime": "unknown", "reasoning": str(e)}
-        ai_confidence = 0.5
-
-    # Apply dynamic sizing from risk agent
-    sizing_mult = context.get("sizing_multiplier", 1.0)
-
-    # Score signal — pass the strategy's recent win rate so score_signal's
-    # performance-tier gate (perf_multiplier) actually does something. This
-    # was previously never supplied, so perf_multiplier was always 1.0 and
-    # the "auto-disable poor performers via score" path was dead code.
-    strat_stats = memory.get_strategy_stats(symbol, strategy, n=20)
-    scored     = score_signal(
-        symbol, direction, strategy, timeframe, ai_confidence,
-        strategy_win_rate=strat_stats.get("win_rate"),
-    )
-    score_total = scored["total"]
-    log.info(f"Signal scored {score_total:.2f} | {symbol} {direction} {strategy} | AI conf={ai_confidence:.2f}")
-
-    if score_total < 6.5:
-        return JSONResponse({"status": "ignored", "reason": f"score too low ({score_total:.2f})"})
-
-    # Execute trade — re-check MAX_CONCURRENT + insert atomically under a
-    # lock. The earlier check (line ~264) is just a cheap early-exit before
-    # the AI call; this is the authoritative one.
     async with _open_trade_lock:
         if executor.get_open_count() >= MAX_CONCURRENT:
-            log.info(f"Trade blocked at final check: {executor.get_open_count()}/{MAX_CONCURRENT} positions open")
-            return JSONResponse({"status": "ignored", "reason": f"max concurrent positions ({MAX_CONCURRENT}) reached"})
+            log.info(f"Trade blocked: {executor.get_open_count()}/{MAX_CONCURRENT} positions open")
+            return JSONResponse({"status": "ignored", "reason": f"max open trades ({MAX_CONCURRENT}) reached"})
+        reasoning = (f"{STRATEGY_NAME}: close {price} beyond the noise band "
+                     f"({signal.get('lower')}–{signal.get('upper')}) and VWAP {signal.get('vwap')}. "
+                     f"Stop {stop}, trails every half hour, flat at 16:00 ET.")
         try:
-            trade = executor.open_trade(
-                symbol=symbol,
-                direction=direction,
-                strategy=strategy,
-                timeframe=timeframe,
-                price=price,
-                score=score_total,
-                sizing_multiplier=sizing_mult,
-            )
+            trade = executor.open_trade(symbol=symbol, direction=direction, price=price, strategy=strategy,
+                                        score=0.0, ai_reasoning=reasoning, timeframe="5m", stop=stop)
         except Exception as e:
             log.error(f"Trade execution failed: {e}")
             raise HTTPException(status_code=500, detail=str(e))
 
     try:
-        memory.record_signal(
-            symbol=symbol,
-            direction=direction,
-            strategy=strategy,
-            timeframe=timeframe,
-            score=score_total,
-            trade_id=trade.get("trade_id"),
-            regime=ai_result.get("regime", "unknown"),
-        )
         await send_trade_alert(
             trade=trade,
-            score=scored,
-            ai_result=ai_result,
+            score={"total": 0.0, "session_name": "NY RTH"},
+            ai_result={"confidence": 0.0, "regime": "rule-based", "reasoning": reasoning,
+                       "key_risk": "No AI scoring — rules only. Stop trails at each half hour; flat at 16:00 ET."},
         )
-        log.info(f"Trade opened: {trade}")
-        return JSONResponse({"status": "executed", "trade": trade, "score": score_total})
     except Exception as e:
-        log.error(f"Trade execution failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        log.error(f"Discord alert failed: {e}")
+    log.info(f"Trade opened: {trade}")
+    return JSONResponse({"status": "executed", "trade": trade})
 
 
 @app.post("/outcome")
@@ -466,7 +365,8 @@ async def outcome(request: Request):
         raise HTTPException(status_code=400, detail="trade_id and result (WIN/LOSS/BE) required")
 
     try:
-        labeler.label_manual(trade_id=trade_id, result=result, exit_price=pnl)
+        executor.close_trade(trade_id=trade_id, result=result,
+                             exit_price=float(data["exit_price"]) if data.get("exit_price") is not None else None)
         return JSONResponse({"status": "labelled", "trade_id": trade_id, "result": result})
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -474,11 +374,11 @@ async def outcome(request: Request):
 
 @app.get("/health")
 async def health():
-    ft = FeeTracker()
-    cb = ft.get_circuit_breaker_status()
-    ft.close()
+    cb = NO_CIRCUIT_BREAKER
     return JSONResponse({
         "status":          "ok",
+        "strategy":        STRATEGY_NAME,
+        "symbols":         sorted(ALLOWED_SYMBOLS),
         "mode":            MODE,
         "phase":           PHASE,
         "open_trades":     executor.get_open_count(),
@@ -511,111 +411,12 @@ async def stats():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/context")
-async def agent_context_endpoint():
-    """Return the full shared agent context snapshot."""
-    return JSONResponse(context.snapshot())
-
-
-def _build_chat_context() -> str:
-    """
-    Snapshot of live account/trade data handed to Claude for /chat, so it
-    answers from the actual current state instead of guessing. Read-only —
-    reuses the same helpers the dashboard renders from.
-    """
-    ft = FeeTracker()
-    cb = ft.get_circuit_breaker_status()
-    ft.close()
-
-    margin      = executor.get_margin_status()
-    stats       = executor.get_session_stats()
-    today_stats = executor.get_today_stats()
-    performance = executor.get_performance_summary()
-    open_trades = executor.get_open_trades()
-    ctx         = context.snapshot()
-
-    try:
-        by_strategy_7d   = _compute_strategy_breakdown(days=7)["by_strategy"]
-        by_strategy_all  = _compute_strategy_breakdown(days=None)["by_strategy"]
-    except Exception:
-        by_strategy_7d, by_strategy_all = [], []
-
-    open_summary = [
-        {
-            "id": t["trade_id"], "symbol": t["symbol"], "direction": t["direction"],
-            "strategy": t["strategy"], "entry": t["entry_price"], "score": t["score"],
-            "sl": t.get("sl"), "tp1": t.get("tp1"), "tp2": t.get("tp2"), "tp3": t.get("tp3"),
-            "opened": t["entry_time"],
-        }
-        for t in open_trades
-    ]
-
-    return json.dumps({
-        "mode": MODE, "phase": PHASE, "market_open": is_market_open(),
-        "circuit_breaker": cb,
-        "margin": margin,
-        "session_stats": stats,
-        "today_stats": today_stats,
-        "performance_today_week_month_year": performance,
-        "open_trades": open_summary,
-        "strategy_performance_7d": by_strategy_7d,
-        "strategy_performance_all_time": by_strategy_all,
-        "market_context": {
-            "regime": ctx.get("regime"), "trade_bias": ctx.get("trade_bias"),
-            "vix": ctx.get("vix"), "vix_regime": ctx.get("vix_regime"),
-            "fear_greed": ctx.get("fear_greed"), "dxy_trend": ctx.get("dxy_trend"),
-            "sizing_multiplier": ctx.get("sizing_multiplier"),
-        },
-    }, default=str)
-
-
-CHAT_SYSTEM_PROMPT = """You are Hayden, the trading bot's own voice — the user talks to you directly \
-to check on how you (the paper-trading bot) are performing. You are given a live JSON snapshot of the \
-account: margin/equity, open trades with entry/SL/TP1-3, closed-trade stats for today/week/month/year, \
-per-strategy win rate and P&L (7-day and all-time), circuit breaker status, and market context (regime, \
-VIX, DXY, sizing multiplier).
-
-Answer the user's question conversationally and specifically, using only numbers from the provided \
-snapshot — never invent a figure that isn't there. If something isn't in the snapshot, say so plainly \
-instead of guessing. Keep answers concise (a few sentences, or a short list for multi-item questions like \
-per-strategy breakdowns). Speak in first person as the bot ("I have 3 open trades...", "My win rate this \
-week is..."). This is a paper-trading account, not live money — if asked to place/close/change a trade, \
-explain that you only report status here and don't execute actions through chat."""
-
-
 @app.post("/chat")
 async def chat(request: Request):
+    """The dashboard's chat box used the Claude API; that was removed with the AI layer."""
     if not _has_valid_session(request):
         raise HTTPException(status_code=401, detail="Not authenticated")
-
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-
-    message = (body.get("message") or "").strip()
-    if not message:
-        raise HTTPException(status_code=400, detail="message is required")
-    if len(message) > 2000:
-        message = message[:2000]
-
-    try:
-        snapshot = _build_chat_context()
-        from ai_brain import client as anthropic_client
-        response = anthropic_client.messages.create(
-            model="claude-opus-4-5",
-            max_tokens=500,
-            system=CHAT_SYSTEM_PROMPT,
-            messages=[{
-                "role": "user",
-                "content": f"Current account snapshot (JSON):\n{snapshot}\n\nUser question: {message}",
-            }],
-        )
-        reply = response.content[0].text.strip()
-        return JSONResponse({"reply": reply})
-    except Exception as e:
-        log.error(f"/chat error: {e}")
-        return JSONResponse({"error": f"Chat failed: {str(e)[:200]}"}, status_code=500)
+    return JSONResponse({"reply": "Chat was removed along with the AI layer — the bot no longer calls the Anthropic API."})
 
 
 # ── Admin: live-DB duplicate trade cleanup ──
@@ -667,10 +468,7 @@ async def admin_cleanup_confirm(request: Request):
         f"P&L removed={total_pnl_removed:+.2f}"
     )
 
-    try:
-        strategy_summary = refresh_strategy_stats()
-    except Exception as e:
-        strategy_summary = {"error": str(e)}
+    strategy_summary = {"skipped": "strategy auto-management removed (single strategy bot)"}
 
     return JSONResponse({
         "status":             "deleted",
@@ -868,6 +666,20 @@ async def admin_strategy_breakdown(secret: str, days: int = 1):
         return JSONResponse({"error": str(e)}, status_code=500)
 
 
+def _filter_breakdown(data: dict, strategy: str) -> dict:
+    """Keep one strategy's rows and recompute the TOTAL line from them."""
+    rows = [e for e in data["breakdown"] if e["strategy"] == strategy]
+    by_strat = [e for e in data["by_strategy"] if e["strategy"] == strategy]
+    trades = sum(e["trades"] for e in by_strat)
+    wins = sum(e["wins"] for e in by_strat)
+    losses = sum(e["losses"] for e in by_strat)
+    net = round(sum(e["net_pnl"] for e in by_strat), 2)
+    totals = {**data["totals"], "trades": trades, "wins": wins, "losses": losses, "net_pnl": net,
+              "win_rate": round(wins / (wins + losses) * 100, 1) if wins + losses else 0.0,
+              "avg_r": by_strat[0].get("avg_r") if len(by_strat) == 1 else None}
+    return {**data, "breakdown": rows, "by_strategy": by_strat, "totals": totals}
+
+
 @app.get("/login")
 async def login_form(request: Request):
     if not DASHBOARD_PASSCODE:
@@ -916,20 +728,18 @@ async def logout():
 
 
 @app.get("/dashboard", response_class=None)
-async def dashboard(request: Request, days: int = 7):
+async def dashboard(request: Request, days: int = 7, strategy: str = ""):
     if not DASHBOARD_PASSCODE:
         return _dashboard_disabled_response()
     if not _has_valid_session(request):
         return RedirectResponse(url="/login", status_code=303)
     # days=0 means "all time" (see _compute_strategy_breakdown docstring).
     breakdown_days = days if days > 0 else None
-    ft          = FeeTracker()
-    cb          = ft.get_circuit_breaker_status()
-    ft.close()
+    cb          = NO_CIRCUIT_BREAKER
     stats       = executor.get_session_stats()
     today_stats = executor.get_today_stats()
     margin      = executor.get_margin_status()
-    ctx         = context.snapshot()
+    ctx         = {}          # AI agent context removed
     trades_open = executor.get_open_trades()
 
     regime      = ctx.get("regime", "UNKNOWN")
@@ -1049,7 +859,12 @@ async def dashboard(request: Request, days: int = 7):
     range_links = ""
     for lbl, d in (("1D", 1), ("7D", 7), ("30D", 30), ("ALL", 0)):
         active = "accent" if d == days else "dim"
-        range_links += f'<a href="/dashboard?days={d}" class="mono {active}" style="margin-right:14px;text-decoration:none">{lbl}</a>'
+        range_links += f'<a href="/dashboard?days={d}&strategy={strategy}" class="mono {active}" style="margin-right:14px;text-decoration:none">{lbl}</a>'
+    # Strategy filter: all strategies (old trades keep their names) or the live one only.
+    range_links += '<span class="mono dim" style="margin:0 14px">|</span>'
+    for lbl, st in (("ALL STRATEGIES", ""), (STRATEGY_NAME.replace("_", " ").upper() + " ONLY", STRATEGY_NAME)):
+        active = "accent" if st == strategy else "dim"
+        range_links += f'<a href="/dashboard?days={days}&strategy={st}" class="mono {active}" style="margin-right:14px;text-decoration:none">{lbl}</a>'
 
     def _render_breakdown_table(rows_data: list, headers: list, row_builder, totals: dict, no_data_label: str) -> str:
         if not rows_data:
@@ -1074,6 +889,8 @@ async def dashboard(request: Request, days: int = 7):
 
     try:
         breakdown_data = _compute_strategy_breakdown(days=breakdown_days)
+        if strategy:
+            breakdown_data = _filter_breakdown(breakdown_data, strategy)
 
         def _per_symbol_row(e: dict) -> str:
             pnl_c = "#FFD700" if e["net_pnl"] >= 0 else "#FF4757"

@@ -1,6 +1,6 @@
 """
 paper_executor.py — Paper trade executor
-Dynamic risk scaling 0.25–3% based on score and recent performance.
+Fixed 1% risk per trade (RISK_PCT, from noise_strategy.NOISE_CONFIG).
 Tracks open positions, session stats, and P&L in SQLite.
 """
 import os
@@ -76,6 +76,13 @@ def _realized_pnl(row, result: str, exit_price: float | None) -> float:
         return 0.0
 
     sl_dist, tp1_dist = _stop_distances(row["symbol"])
+    # Trades opened with their own stop (noise_momentum) measure R from that stop.
+    try:
+        initial_sl = row["initial_sl"]
+    except (IndexError, KeyError):
+        initial_sl = None
+    if initial_sl:
+        sl_dist, tp1_dist = abs(row["entry_price"] - initial_sl), None
 
     if exit_price is None or not sl_dist:
         fallback = round(risk_usd * rr, 2) if result == "WIN" else round(-risk_usd, 2)
@@ -102,8 +109,10 @@ def _realized_pnl(row, result: str, exit_price: float | None) -> float:
 # Trading timezone for day/week/month boundaries — handles EST/EDT automatically.
 TRADING_TZ = ZoneInfo("America/New_York")
 
-# Risk config
-BASE_RISK_PCT = float(os.getenv("BASE_RISK_PCT", "1.0"))   # 1% default
+# Risk config — fixed % of current equity per trade
+from noise_strategy import NOISE_CONFIG as _NOISE_CONFIG  # noqa: E402
+RISK_PCT      = float(_NOISE_CONFIG["risk_pct"])
+BASE_RISK_PCT = RISK_PCT
 MIN_RISK_PCT  = 0.25
 MAX_RISK_PCT  = 3.0
 
@@ -148,25 +157,18 @@ class PaperExecutor:
             status       TEXT DEFAULT 'OPEN'
         )
         """)
+        # Additive columns for per-trade stops (same ones trade_monitor_agent adds).
+        for col in ("be_moved INTEGER DEFAULT 0", "tp1_hit INTEGER DEFAULT 0", "current_sl REAL",
+                    "partial_pnl_banked REAL DEFAULT 0", "initial_sl REAL"):
+            try:
+                self.conn.execute(f"ALTER TABLE paper_trades ADD COLUMN {col}")
+            except Exception:
+                pass  # already there
         self.conn.commit()
 
-    def _calc_risk(self, score: float) -> float:
-        """
-        Dynamic risk scaling:
-        score >= 8.5 → 1.5× base
-        score >= 7.5 → 1.0× base
-        score >= 6.5 → 0.75× base
-        below 6.5 should not reach here (filtered upstream)
-        """
-        if score >= 8.5:
-            mult = 1.5
-        elif score >= 7.5:
-            mult = 1.0
-        else:
-            mult = 0.75
-
-        risk = BASE_RISK_PCT * mult
-        return round(max(MIN_RISK_PCT, min(MAX_RISK_PCT, risk)), 2)
+    def _calc_risk(self, score: float = 0.0) -> float:
+        """Fixed risk: RISK_PCT (1%) of current equity on every trade."""
+        return RISK_PCT
 
     def open_trade(
         self,
@@ -178,15 +180,15 @@ class PaperExecutor:
         ai_reasoning: str = "",
         timeframe: str = "5m",
         sizing_multiplier: float = 1.0,
+        stop: float | None = None,
     ) -> dict:
         trade_id   = str(uuid.uuid4())[:8].upper()
-        risk_pct   = round(self._calc_risk(score) * sizing_multiplier, 2)
-        risk_pct   = max(0.25, min(3.0, risk_pct))
+        risk_pct   = self._calc_risk(score)
         # Compounding: risk dollars scale with current equity (starting
         # balance + realized P&L), not a fixed $10k forever.
         equity     = get_current_equity(DB_PATH)
         risk_usd   = round(equity * (risk_pct / 100), 2)
-        rr         = DEFAULT_RR.get(symbol, 2.0)
+        rr         = 0.0 if stop else DEFAULT_RR.get(symbol, 2.0)   # trailing-stop trades have no fixed target
         entry_time = datetime.utcnow().isoformat()
 
         self.conn.execute(
@@ -197,6 +199,9 @@ class PaperExecutor:
             (trade_id, symbol, direction, strategy, price, entry_time,
              risk_pct, risk_usd, rr, score, ai_reasoning[:500], "OPEN"),
         )
+        if stop:
+            self.conn.execute("UPDATE paper_trades SET initial_sl=?, current_sl=? WHERE trade_id=?",
+                              (stop, stop, trade_id))
         self.conn.commit()
 
         trade = {
@@ -208,8 +213,9 @@ class PaperExecutor:
             "entry_time":  entry_time,
             "risk_pct":    risk_pct,
             "risk_usd":    risk_usd,
-            "rr":          rr,
+            "rr":          rr if rr else "trail",
             "score":       score,
+            "stop":        stop,
         }
         log.info(f"Paper trade opened | {trade_id} | {symbol} {direction} @ {price} | risk={risk_pct}%")
         return trade
@@ -279,6 +285,8 @@ class PaperExecutor:
             mgmt_select += ", COALESCE(be_moved, 0) as be_moved"
         if "current_sl" in cols:
             mgmt_select += ", current_sl"
+        if "initial_sl" in cols:
+            mgmt_select += ", initial_sl"
         rows = self.conn.execute(
             "SELECT trade_id, symbol, direction, strategy, entry_price, entry_time, "
             f"risk_pct, score{mgmt_select} "
@@ -291,6 +299,10 @@ class PaperExecutor:
         try:
             from trade_monitor_agent import compute_trade_levels
             for t in trades:
+                if t.get("initial_sl"):
+                    # Own-stop trades (noise_momentum): show the live trailing stop, no fixed targets.
+                    t.update({"sl": t.get("current_sl") or t["initial_sl"], "tp1": None, "tp2": None, "tp3": None})
+                    continue
                 levels = compute_trade_levels(
                     symbol=t["symbol"],
                     direction=t["direction"],
@@ -303,6 +315,18 @@ class PaperExecutor:
             log.warning("Could not compute TP/SL levels for open trades", exc_info=True)
 
         return trades
+
+    def get_strategy_day_counts(self, strategy: str) -> dict:
+        """Trades opened and losses closed today (America/New_York) for one strategy."""
+        start = datetime.now(timezone.utc).astimezone(TRADING_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+        start_utc = start.astimezone(timezone.utc).replace(tzinfo=None).isoformat()
+        opened = self.conn.execute(
+            "SELECT COUNT(*) AS n FROM paper_trades WHERE strategy=? AND entry_time >= ?",
+            (strategy, start_utc)).fetchone()["n"]
+        losses = self.conn.execute(
+            "SELECT COUNT(*) AS n FROM paper_trades WHERE strategy=? AND status='CLOSED' "
+            "AND pnl < 0 AND exit_time >= ?", (strategy, start_utc)).fetchone()["n"]
+        return {"trades": opened, "losses": losses}
 
     def get_open_count(self) -> int:
         row = self.conn.execute(

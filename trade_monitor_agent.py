@@ -10,6 +10,12 @@ Every 30 seconds:
   5. Trails stop in trending regime
 
 TP targeting is dynamic based on strategy win rate (from auto_labeler logic).
+
+noise_momentum trades (the only strategy the bot opens now) are managed by
+_manage_noise_trade instead: stop checked every poll, trailing stop re-set at
+every half-hour mark (10:00-15:30 ET) from noise_strategy.trail_stop, and the
+trade is closed at 16:00 ET. The TP1/TP2/TP3 logic below is kept only so any
+older open trades from the previous strategies still get closed properly.
 """
 import asyncio
 import logging
@@ -19,7 +25,8 @@ from datetime import datetime, timezone
 
 import yfinance as yf
 
-from agent_context import context
+from noise_strategy import STRATEGY_NAME as NOISE_STRATEGY, should_flatten, trail_stop
+from tjr_strategy import ET
 
 log = logging.getLogger(__name__)
 
@@ -157,7 +164,8 @@ def _get_open_trades() -> list:
                       risk_dollars, rr, score,
                       COALESCE(be_moved, 0) as be_moved,
                       COALESCE(tp1_hit, 0) as tp1_hit,
-                      COALESCE(current_sl, entry_price) as current_sl
+                      COALESCE(current_sl, entry_price) as current_sl,
+                      initial_sl, entry_time
                FROM paper_trades WHERE status IN ('OPEN', 'PARTIAL')"""
         ).fetchall()
         conn.close()
@@ -172,6 +180,7 @@ _MANAGEMENT_COLUMNS = [
     "tp1_hit INTEGER DEFAULT 0",
     "current_sl REAL",
     "partial_pnl_banked REAL DEFAULT 0",
+    "initial_sl REAL",
 ]
 
 
@@ -214,7 +223,7 @@ def _close_trade_in_db(trade_id: str, result: str, exit_price: float, partial: b
         conn.row_factory = sqlite3.Row
         _ensure_management_columns(conn)
         row = conn.execute(
-            "SELECT symbol, direction, entry_price, risk_pct, risk_dollars, rr, "
+            "SELECT symbol, direction, entry_price, risk_pct, risk_dollars, rr, initial_sl, "
             "COALESCE(tp1_hit, 0) as tp1_hit, "
             "COALESCE(partial_pnl_banked, 0) as partial_pnl_banked "
             "FROM paper_trades WHERE trade_id=?", (trade_id,)
@@ -239,6 +248,9 @@ def _close_trade_in_db(trade_id: str, result: str, exit_price: float, partial: b
         levels   = TP_DISTANCES.get(row["symbol"]) or {}
         sl_dist  = levels.get("SL")
         tp1_dist = levels.get("TP1")
+        if row["initial_sl"]:
+            # Trades opened with their own stop (noise_momentum): R is measured from that stop.
+            sl_dist, tp1_dist = abs(row["entry_price"] - row["initial_sl"]), None
         sign     = 1 if str(row["direction"]).upper() in ("BUY", "LONG") else -1
 
         if partial:
@@ -287,6 +299,69 @@ def _close_trade_in_db(trade_id: str, result: str, exit_price: float, partial: b
         return 0.0, None, None
 
 
+_trailed_marks: dict = {}        # trade_id -> last half-hour mark already applied
+_mark_data: dict = {}            # (symbol, mark) -> 5m candles fetched for that mark
+
+
+def _last_mark(now_et: datetime):
+    """Most recent half-hour mark 10:00-15:30 ET at or before now, or None."""
+    if not (10 <= now_et.hour < 16):
+        return None
+    m = now_et.replace(minute=0 if now_et.minute < 30 else 30, second=0, microsecond=0)
+    return m if m.hour < 15 or m.minute <= 30 else now_et.replace(hour=15, minute=30, second=0, microsecond=0)
+
+
+async def _close_noise(trade: dict, price: float, tp_used: str):
+    sign = 1 if trade["direction"].upper() in ("BUY", "LONG") else -1
+    move = (price - trade["entry_price"]) * sign
+    result = "WIN" if move > 0 else ("LOSS" if move < 0 else "BE")
+    pnl, risk_pct, risk_usd = _close_trade_in_db(trade["trade_id"], result, price)
+    log.info(f"{trade['trade_id']} | {NOISE_STRATEGY} {result} @ {price} ({tp_used}) | P&L={pnl:+.2f}")
+    try:
+        from alerts import send_trade_closed
+        await send_trade_closed(trade_id=trade["trade_id"], symbol=trade["symbol"], result=result,
+                                exit_price=price, pnl=pnl, tp_used=tp_used, win_rate=None,
+                                risk_pct=risk_pct, risk_usd=risk_usd)
+    except Exception:
+        pass
+
+
+async def _manage_noise_trade(trade: dict, price: float):
+    """Stop / trailing stop / 16:00 flat for a noise_momentum trade."""
+    now_et = datetime.now(ET)
+    trade_id = trade["trade_id"]
+    is_long = trade["direction"].upper() in ("BUY", "LONG")
+    stop = trade["current_sl"]
+
+    if should_flatten(now_et):
+        await _close_noise(trade, price, "FLAT 16:00")
+        return
+    if (is_long and price <= stop) or (not is_long and price >= stop):
+        moved = trade.get("initial_sl") is not None and abs(stop - trade["initial_sl"]) > 1e-9
+        await _close_noise(trade, price, "TRAIL" if moved else "SL")
+        return
+
+    mark = _last_mark(now_et)
+    if mark is None or _trailed_marks.get(trade_id) == mark:
+        return
+    entry_et = datetime.fromisoformat(trade["entry_time"]).replace(tzinfo=timezone.utc).astimezone(ET)
+    if mark <= entry_et or (now_et - mark).total_seconds() < 45:
+        return                                           # no trailing at the entry mark; wait for the candle
+    key = (trade["symbol"], mark)
+    if key not in _mark_data:
+        from scanner import fetch_5m
+        _mark_data.clear()
+        _mark_data[key] = await asyncio.get_event_loop().run_in_executor(None, fetch_5m, trade["symbol"])
+    df = _mark_data[key]
+    new = trail_stop(df, mark, "long" if is_long else "short") if df is not None else None
+    if new is None:
+        return                                           # candle not in yet — try again next poll
+    _trailed_marks[trade_id] = mark
+    if (is_long and new > stop) or (not is_long and new < stop):
+        _update_trade_meta(trade_id, current_sl=new)
+        log.info(f"{trade_id} | trailing stop {stop} -> {new} at {mark:%H:%M}")
+
+
 async def trade_monitor_agent_loop():
     """
     Background agent — actively manages all open positions every 30 seconds.
@@ -310,7 +385,7 @@ async def trade_monitor_agent_loop():
             if not open_trades:
                 continue
 
-            regime = context.get("regime", "UNKNOWN")
+            regime = "UNKNOWN"   # regime agent removed with the AI layer
 
             # Fetch prices for all unique symbols
             symbols = set(t["symbol"] for t in open_trades)
@@ -325,6 +400,10 @@ async def trade_monitor_agent_loop():
                 symbol     = trade["symbol"]
                 price      = prices.get(symbol)
                 if price is None:
+                    continue
+
+                if trade["strategy"] == NOISE_STRATEGY:
+                    await _manage_noise_trade(trade, price)
                     continue
 
                 trade_id   = trade["trade_id"]

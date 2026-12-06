@@ -1,7 +1,7 @@
 """
-news_checker.py — 2-layer news blackout system
-Layer 1: ForexFactory scraper (scheduled events)
-Layer 2: Claude web search for breaking news
+news_checker.py — news blackout from the ForexFactory calendar (high-impact events).
+The old second layer (Claude web search for breaking news) was removed with the
+AI layer so the bot no longer uses Anthropic API credits.
 """
 import os
 import json
@@ -10,14 +10,11 @@ import asyncio
 from datetime import datetime, timezone, timedelta
 
 import httpx
-import anthropic
 from dotenv import load_dotenv
 
 load_dotenv()
 
 log = logging.getLogger(__name__)
-
-client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
 
 # Minutes before/after a high-impact event to block trading
 BLACKOUT_BEFORE = int(os.getenv("NEWS_BLACKOUT_BEFORE", "10"))
@@ -106,28 +103,3 @@ def _check_forexfactory(symbol: str, now: datetime) -> bool:
             return True
 
     return False
-
-
-async def check_breaking_news(symbol: str) -> dict:
-    """
-    Layer 2: Ask Claude to search for breaking news that might impact the symbol.
-    Returns {"blackout": bool, "reason": str}
-    """
-    try:
-        response = client.messages.create(
-            model="claude-opus-4-5",
-            max_tokens=200,
-            tools=[{"type": "web_search_20250305", "name": "web_search"}],
-            system="You are a trading risk monitor. Check for breaking news that would cause extreme volatility. Respond ONLY with JSON: {\"blackout\": true/false, \"reason\": \"brief reason\"}",
-            messages=[{
-                "role": "user",
-                "content": f"Search for breaking news in the last 30 minutes affecting {symbol} trading. Should we pause trading? Return JSON only."
-            }],
-        )
-        text = "".join(b.text for b in response.content if hasattr(b, "text")).strip()
-        if text.startswith("{"):
-            return json.loads(text)
-    except Exception as e:
-        log.error(f"Breaking news check failed: {e}")
-
-    return {"blackout": False, "reason": "check failed"}
