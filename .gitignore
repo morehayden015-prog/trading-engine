@@ -42,3 +42,12 @@ trades.json
 trade_export.csv
 stats.json
 open_positions.json
+
+# Backtest output
+backtest_out/
+_local_trade_data_restore/
+data/
+data_1y/
+data_3y/
+data_3y_1m/
+data_1y_1m/
