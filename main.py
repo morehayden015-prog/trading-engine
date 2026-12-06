@@ -1303,6 +1303,30 @@ footer::before {{
 }}
 .chat-input-row button:disabled {{ opacity:.5; cursor:default; }}
 .chat-hint {{ color:var(--dim); font-size:.6rem; letter-spacing:1px; margin-top:8px; }}
+
+/* ── Frame glow (chrome) ── */
+.card, .chart-wrap, .period-card, .sym-node, .table-wrap, .agent-node, .countdown-wrap, .chat-wrap, .margin-meter-track {{
+  border-color: rgba(228,232,238,0.6) !important;
+  box-shadow: 0 0 0 1px rgba(255,255,255,0.05), 0 0 16px rgba(228,232,238,0.34),
+              0 0 42px rgba(225,229,235,0.15), inset 0 0 18px rgba(255,255,255,0.04);
+  animation: frameGlow 6s ease-in-out infinite;
+}}
+@keyframes frameGlow {{
+  0%,100% {{ box-shadow: 0 0 0 1px rgba(255,255,255,0.05), 0 0 16px rgba(228,232,238,0.34),
+                        0 0 42px rgba(225,229,235,0.15), inset 0 0 18px rgba(255,255,255,0.04); }}
+  50%     {{ box-shadow: 0 0 0 1px rgba(255,255,255,0.09), 0 0 26px rgba(240,243,247,0.5),
+                        0 0 64px rgba(225,229,235,0.22), inset 0 0 22px rgba(255,255,255,0.06); }}
+}}
+.card:hover, .chart-wrap:hover, .period-card:hover, .sym-node:hover, .table-wrap:hover, .agent-node:hover, .countdown-wrap:hover {{
+  border-color: rgba(245,247,250,0.8) !important;
+  box-shadow: 0 0 0 1px rgba(255,255,255,0.12), 0 0 22px rgba(240,243,247,0.45),
+              0 0 60px rgba(225,229,235,0.18), inset 0 0 26px rgba(255,255,255,0.07);
+  animation: none;
+}}
+/* glowing chrome corner brackets */
+.card::before, .chart-wrap::before, .sym-node::before, .table-wrap::before, .agent-node::before, .countdown-wrap::before {{
+  filter: drop-shadow(0 0 3px rgba(255,255,255,0.95)) drop-shadow(0 0 9px rgba(255,255,255,0.5));
+}}
 </style>
 </head>
 <body>
