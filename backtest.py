@@ -28,7 +28,7 @@ import math
 import os
 import sys
 from collections import Counter, defaultdict
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import numpy as np
 import pandas as pd
@@ -96,9 +96,14 @@ def resample(df5: pd.DataFrame, rule: str) -> pd.DataFrame:
 
 # ── Simulation ───────────────────────────────────────────────────────────────
 
-def run_backtest(data: dict, cfg: dict, start_equity: float):
+def run_backtest(data: dict, cfg: dict, start_equity: float, strategy=None, fractional: bool = False):
+    """strategy=None runs TJR. Otherwise any object from strategy_lab.STRATEGIES:
+    .name, .cfg (overrides), .active(now) -> bool, .detect(sym, i, now, df5, df15, df1h, cfg)
+    -> (signal|None, reason), optional .prepare(d5, d15, d1h) and .trail(sym, pos, i) -> stop|None.
+    fractional=True sizes in fractional contracts so results are clean R-multiples
+    (no trades skipped because 1 contract is too big for the account)."""
     user_cfg = dict(cfg)                     # only the overrides go to the detector, so 1m defaults can apply
-    cfg = {**TJR_CONFIG, **cfg}
+    cfg = {**TJR_CONFIG, **(strategy.cfg if strategy else {}), **cfg}
     syms = list(data)
     d5 = {s: data[s] for s in syms}
     d1h = {s: resample(d5[s], "1h") for s in syms}
@@ -113,6 +118,43 @@ def run_backtest(data: dict, cfg: dict, start_equity: float):
     comm = cfg["commission_rt_per_contract"]
     w_start, w_end = _t(cfg["trade_window_start"]), _t(cfg["trade_window_end"])
     flatten_t = _t(cfg["flatten_time"])
+    if strategy is not None and hasattr(strategy, "prepare"):
+        strategy.prepare(d5, d15, d1h)
+
+    def size(eq, entry, stop, s):
+        if not fractional:
+            return position_size(eq, entry, stop, s, cfg)
+        pv = pv_tbl[s]
+        per = (abs(entry - stop) + 2 * slip_ticks * tick[s]) * pv + comm
+        return round(eq * cfg["risk_pct"] / 100.0 / per, 4) if per > 0 else 0
+
+    def flatten_at(fill_ts):
+        d = fill_ts.date()
+        cand = pd.Timestamp(datetime.combine(d, flatten_t), tz=ET)
+        return cand if fill_ts < cand else cand + pd.Timedelta(days=1)
+
+    def open_position(s, dirn, entry_raw, stop, tp1, tp2, sig, ts, rr):
+        nonlocal position
+        n = size(equity, entry_raw, stop, s)
+        if n <= 0 or (not fractional and n < 1):
+            order_log["skipped_size_zero"] += 1
+            return False
+        frac = cfg["tp1_close_fraction"]
+        if tp2 is None:
+            n1 = n
+        elif fractional:
+            n1 = round(n * frac, 6)
+        else:
+            n1 = max(1, min(n, math.ceil(n * frac)))
+        position = dict(
+            symbol=s, dir=dirn, entry=entry_raw, entry_fill=entry_raw + dirn * slip_ticks * tick[s],
+            stop=stop, stop0=stop, tp1=tp1, tp2=tp2, rr_tp1=rr, risk_points=abs(entry_raw - stop),
+            contracts=n, n1=n1, remaining=n, tp1_done=False, legs=[], pv=pv_tbl[s],
+            sweep_type=sig["sweep_type"], sweep_level=sig["sweep_level"],
+            signal_time=sig["signal_time"], fill_time=ts, flatten_at=flatten_at(ts), info=sig.get("info", {}))
+        day[sig["signal_time"].date()]["trades"] += 1
+        order_log["filled"] += 1
+        return True
 
     equity = start_equity
     pending = None
@@ -173,7 +215,31 @@ def run_backtest(data: dict, cfg: dict, start_equity: float):
             bar = d5[s].iloc[pos_of[s][ts]]
             last_bar[s] = (ts, bar)
 
-            # 1) pending limit order
+            # 1a) pending market order: fills at this candle's open
+            if pending and pending["symbol"] == s and ts > pending["signal_bar"] and pending["order_type"] == "market":
+                sig, dirn = pending, pending["dir"]
+                pending = None
+                e = float(bar["open"])
+                stop = sig["stop"] if sig.get("stop") is not None else e - dirn * sig["stop_dist"]
+                risk = (e - stop) * dirn
+                if risk <= 0:
+                    order_log["skipped_gap_through_stop"] += 1
+                    continue
+                def tgt(k):
+                    if sig.get(k) is not None:
+                        return sig[k]
+                    if sig.get(k + "_dist") is not None:
+                        return e + dirn * sig[k + "_dist"]
+                    if sig.get(k + "_r") is not None:
+                        return e + dirn * sig[k + "_r"] * risk
+                    return None
+                tp1, tp2 = tgt("tp1"), tgt("tp2")
+                rr = round((tp1 - e) * dirn / risk, 2) if tp1 is not None else None
+                if open_position(s, dirn, e, stop, tp1, tp2, sig, ts, rr) and adverse(bar, position["stop"], dirn):
+                    close_position(position["stop"], ts, "stop")
+                continue
+
+            # 1b) pending limit order
             if pending and pending["symbol"] == s and ts > pending["signal_bar"]:
                 dirn = pending["dir"]
                 touch_px = pending["entry"] - dirn * (tick[s] if cfg["fill_requires_trade_through"] else 0)
@@ -185,36 +251,26 @@ def run_backtest(data: dict, cfg: dict, start_equity: float):
                     order_log["cancelled_tp1_first"] += 1
                     pending = None
                 elif touched:
-                    n = position_size(equity, pending["entry"], pending["stop"], s, cfg)
-                    if n < 1:
-                        order_log["skipped_size_zero"] += 1
-                        pending = None
-                    else:
-                        order_log["filled"] += 1
-                        sig = pending
-                        n1 = n if sig["tp2"] is None else max(1, min(n, math.ceil(n * cfg["tp1_close_fraction"])))
-                        position = dict(
-                            symbol=s, dir=dirn, entry=sig["entry"],
-                            entry_fill=sig["entry"] + dirn * slip_ticks * tick[s],
-                            stop=sig["stop"], stop0=sig["stop"], tp1=sig["tp1"], tp2=sig["tp2"],
-                            rr_tp1=sig["rr_tp1"], risk_points=abs(sig["entry"] - sig["stop"]),
-                            contracts=n, n1=n1, remaining=n, tp1_done=False, legs=[], pv=pv_tbl[s],
-                            sweep_type=sig["sweep_type"], sweep_level=sig["sweep_level"],
-                            signal_time=sig["signal_time"], fill_time=ts)
-                        day[sig["signal_time"].date()]["trades"] += 1
-                        pending = None
-                        if adverse(bar, position["stop"], dirn):          # fill candle: stop only
-                            close_position(position["stop"], ts, "stop")
+                    sig = pending
+                    pending = None
+                    if open_position(s, dirn, sig["entry"], sig["stop"], sig["tp1"], sig["tp2"], sig, ts, sig["rr_tp1"]) \
+                            and adverse(bar, position["stop"], dirn):          # fill candle: stop only
+                        close_position(position["stop"], ts, "stop")
                     continue
 
             # 2) open position (candles after the fill candle)
             if position and position["symbol"] == s and ts > position["fill_time"]:
                 p, dirn = position, position["dir"]
-                if ts.time() >= flatten_t or ts.date() > p["fill_time"].date():
+                if strategy is not None and hasattr(strategy, "trail"):
+                    new = strategy.trail(s, p, pos_of[s][ts])
+                    if new is not None and (new - p["stop"]) * dirn > 0:
+                        p["stop"] = new
+                if ts >= p["flatten_at"]:
                     close_position(bar["open"], ts, "flatten")
                 elif adverse(bar, p["stop"], dirn):
-                    close_position(p["stop"], ts, "breakeven" if p["tp1_done"] else "stop")
-                else:
+                    reason = "breakeven" if p["tp1_done"] else ("trail" if p["stop"] != p["stop0"] else "stop")
+                    close_position(p["stop"], ts, reason)
+                elif p["tp1"] is not None:
                     if not p["tp1_done"] and favorable(bar, p["tp1"], dirn):
                         p["tp1_done"] = True
                         if p["n1"] >= p["remaining"]:
@@ -232,7 +288,10 @@ def run_backtest(data: dict, cfg: dict, start_equity: float):
 
         # 3) look for a new signal at this candle's close
         now = ts + BAR
-        if not (w_start <= now.time() < w_end):
+        if strategy is None:
+            if not (w_start <= now.time() < w_end):
+                continue
+        elif not strategy.active(now):
             continue
         busy = (1 if position else 0) + (1 if pending else 0)
         dstat = day[now.date()]
@@ -246,15 +305,21 @@ def run_backtest(data: dict, cfg: dict, start_equity: float):
             df5 = d5[s].iloc[j0:i + 1]
             hi = int(np.searchsorted(h_close[s], now, side="right"))
             qi = int(np.searchsorted(q_close[s], now, side="right"))
-            sig, why = detect_tjr_verbose(df5, d15[s].iloc[max(0, qi - 200):qi],
-                                          d1h[s].iloc[max(0, hi - 200):hi], now, symbol=s, config=user_cfg)
+            if strategy is None:
+                sig, why = detect_tjr_verbose(df5, d15[s].iloc[max(0, qi - 200):qi],
+                                              d1h[s].iloc[max(0, hi - 200):hi], now, symbol=s, config=user_cfg)
+            else:
+                sig, why = strategy.detect(s, i, now, df5, d15[s].iloc[max(0, qi - 200):qi],
+                                           d1h[s].iloc[max(0, hi - 200):hi], cfg)
             reasons[why] += 1
             if sig:
-                pending = dict(symbol=s, dir=1 if sig["direction"] == "long" else -1,
-                               entry=sig["entry"], stop=sig["stop"], tp1=sig["tp1"], tp2=sig["tp2"],
-                               rr_tp1=sig["rr_tp1"], sweep_type=sig["sweep_type"],
-                               sweep_level=sig["sweep_level"], signal_time=now, signal_bar=ts,
-                               expires=pd.Timestamp(sig["expires_at"]))
+                pending = dict(sig)
+                pending.update(symbol=s, dir=1 if sig["direction"] == "long" else -1,
+                               order_type=sig.get("order_type", "limit"),
+                               sweep_type=sig.get("sweep_type") or sig.get("setup") or (strategy.name if strategy else "tjr"),
+                               sweep_level=sig.get("sweep_level", ""), signal_time=now, signal_bar=ts,
+                               expires=pd.Timestamp(sig["expires_at"]) if sig.get("expires_at") else None,
+                               rr_tp1=sig.get("rr_tp1"))
                 order_log["signals"] += 1
                 break
 
@@ -263,8 +328,9 @@ def run_backtest(data: dict, cfg: dict, start_equity: float):
         close_position(bar["close"], ts, "end_of_data")
 
     tdf = pd.DataFrame(trades)
+    ds, de = (w_start, w_end) if strategy is None else (_t("09:30"), _t("16:00"))
     days = sorted({ts.date() for s in syms for ts in d5[s].index
-                   if w_start <= ts.time() < w_end and ts.weekday() < 5})
+                   if ds <= ts.time() < de and ts.weekday() < 5})
     return tdf, days, reasons, order_log, equity
 
 
@@ -333,6 +399,9 @@ def main(argv=None):
     ap.add_argument("--data-dir", metavar="DIR", help="load DIR/NQ.csv, DIR/ES.csv instead of downloading")
     ap.add_argument("--in-sample-only", action="store_true",
                     help="drop the last --oos-days days entirely (use this while tuning)")
+    ap.add_argument("--strategy", default="tjr", help="tjr (default) or a name from strategy_lab.STRATEGIES")
+    ap.add_argument("--fractional", action="store_true",
+                    help="size in fractional contracts (clean R results, no 'too big for the account' skips)")
     ap.add_argument("--start", help="only use data from this date (YYYY-MM-DD)")
     ap.add_argument("--end", help="only use data before this date (YYYY-MM-DD)")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
@@ -394,7 +463,11 @@ def main(argv=None):
             print(f"IN-SAMPLE ONLY: data cut before {cut}")
             a.oos_days = 0
 
-    tdf, days, reasons, orders, end_eq = run_backtest(data, cfg, a.account)
+    strat = None
+    if a.strategy != "tjr":
+        from strategy_lab import get_strategy
+        strat = get_strategy(a.strategy)
+    tdf, days, reasons, orders, end_eq = run_backtest(data, cfg, a.account, strategy=strat, fractional=a.fractional)
     if a.start:                                   # drop anything from the lead-in days
         start_d = pd.Timestamp(a.start).date()
         days = [d for d in days if d >= start_d]
@@ -410,7 +483,7 @@ def main(argv=None):
     oos_start_eq = a.account + (float(is_t["net_usd"].sum()) if not is_t.empty else 0.0)
 
     lines = []
-    banner = "*** SYNTHETIC DATA — PLUMBING CHECK ONLY, NOT A RESULT ***" if a.synthetic else "TJR backtest"
+    banner = "*** SYNTHETIC DATA — PLUMBING CHECK ONLY, NOT A RESULT ***" if a.synthetic else f"{a.strategy} backtest"
     lines += [banner, "=" * len(banner)]
     for s in syms:
         d = data[s]
