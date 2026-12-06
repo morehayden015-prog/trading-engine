@@ -173,10 +173,11 @@ LOGIN_PAGE_HTML = """<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SNUTS // LOGIN</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syncopate:wght@400;700&family=Chakra+Petch:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap">
 <style>
 * {{ box-sizing:border-box; margin:0; padding:0; }}
 body {{
-  background:#050505; color:#E6E6E6; font-family:'Courier New',monospace;
+  background:#050505; color:#E6E6E6; font-family:'Space Mono',monospace;
   min-height:100vh; display:flex; align-items:center; justify-content:center;
 }}
 .login-box {{
@@ -184,7 +185,7 @@ body {{
   padding:40px 36px; width:100%; max-width:340px; text-align:center;
 }}
 .login-title {{
-  font-size:1.1rem; letter-spacing:4px; color:#fff; margin-bottom:6px;
+  font-family:'Syncopate',sans-serif; font-weight:700; font-size:1.3rem; letter-spacing:8px; color:#fff; margin-bottom:6px;
   text-shadow:0 0 20px rgba(200,203,209,0.7);
 }}
 .login-sub {{
@@ -192,14 +193,14 @@ body {{
 }}
 input[type="password"] {{
   width:100%; background:#161616; border:1px solid rgba(200,203,209,0.4);
-  color:#E6E6E6; font-family:'Courier New',monospace; font-size:1.1rem;
+  color:#E6E6E6; font-family:'Space Mono',monospace; font-size:1.1rem;
   letter-spacing:6px; text-align:center; padding:12px; margin-bottom:18px;
   outline:none;
 }}
 input[type="password"]:focus {{ border-color:#C9CDD3; box-shadow:0 0 10px rgba(200,203,209,0.4); }}
 button {{
   width:100%; background:#C9CDD3; color:#050505; border:none; padding:12px;
-  font-family:'Courier New',monospace; font-size:.8rem; letter-spacing:3px;
+  font-family:'Syncopate',sans-serif; font-size:.72rem; letter-spacing:3px;
   font-weight:bold; cursor:pointer;
 }}
 button:hover {{ background:#BFC3CA; }}
@@ -868,7 +869,7 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
 
     def _render_breakdown_table(rows_data: list, headers: list, row_builder, totals: dict, no_data_label: str) -> str:
         if not rows_data:
-            return f'<div style="color:var(--dim);font-size:.73rem;letter-spacing:2px;padding:16px 0;font-family:Share Tech Mono,monospace">{no_data_label}</div>'
+            return f'<div style="color:var(--dim);font-size:.73rem;letter-spacing:2px;padding:16px 0;font-family:Space Mono,monospace">{no_data_label}</div>'
         body_rows = "".join(row_builder(e) for e in rows_data)
         head_html = "".join(f"<th>{h}</th>" for h in headers)
         t_pnl_c = "#FFFFFF" if totals["net_pnl"] >= 0 else "#E0464E"
@@ -934,7 +935,7 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
             f"NO CLOSED TRADES ({range_label})",
         )
     except Exception as e:
-        err_html = f'<div style="color:var(--red);font-size:.73rem;letter-spacing:1px;padding:16px 0;font-family:Share Tech Mono,monospace">STRATEGY BREAKDOWN UNAVAILABLE: {str(e)[:80]}</div>'
+        err_html = f'<div style="color:var(--red);font-size:.73rem;letter-spacing:1px;padding:16px 0;font-family:Space Mono,monospace">STRATEGY BREAKDOWN UNAVAILABLE: {str(e)[:80]}</div>'
         breakdown_html = err_html
         by_strategy_html = err_html
 
@@ -942,7 +943,7 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
 
     # Pre-compute conditional HTML blocks (can't use backslash escapes inside f-string {})
     if not trades_open:
-        positions_html = '<div style="color:var(--dim);font-size:.73rem;letter-spacing:2px;padding:16px 0;font-family:Share Tech Mono,monospace">NO ACTIVE POSITIONS</div>'
+        positions_html = '<div style="color:var(--dim);font-size:.73rem;letter-spacing:2px;padding:16px 0;font-family:Space Mono,monospace">NO ACTIVE POSITIONS</div>'
     else:
         positions_html = (
             '<div class="table-wrap"><table>'
@@ -984,7 +985,7 @@ tick(); setInterval(tick, 1000);
 <!-- auto-refresh removed: it was wiping the live chat every 30s. Use the manual REFRESH button in the header instead. -->
 <title>SNUTS // TRADING ENGINE</title>
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&family=Exo+2:wght@300;400;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Syncopate:wght@400;700&family=Chakra+Petch:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap');
 /* ── NEW PURPLE/GOLD DASHBOARD ── */
 
 :root {{
@@ -1006,7 +1007,7 @@ tick(); setInterval(tick, 1000);
 body {{
   background: var(--bg);
   color: var(--text);
-  font-family: 'Exo 2', 'Share Tech Mono', sans-serif;
+  font-family: 'Chakra Petch', 'Space Mono', sans-serif;
   min-height: 100vh;
   overflow-x: hidden;
 }}
@@ -1038,28 +1039,28 @@ header::after {{
 .logo-diamond svg {{ width:100%; height:100%; filter:drop-shadow(0 0 14px rgba(205,208,214,0.9)); }}
 .logo-text {{ line-height:1.25; }}
 .logo-title {{
-  font-family:'Orbitron',monospace; font-size:1.55rem; font-weight:900; color:#fff;
+  font-family:'Syncopate',sans-serif; font-size:1.55rem; font-weight:700; color:#fff;
   letter-spacing:6px; text-shadow:0 0 30px rgba(205,208,214,0.85),0 0 60px rgba(205,208,214,0.3);
 }}
 .logo-title {{ background:linear-gradient(180deg,#ffffff 0%,#d7dae0 38%,#8f949c 52%,#e9ebee 70%,#ffffff 100%); -webkit-background-clip:text; background-clip:text; color:transparent; }}
-.logo-sub {{ font-size:.6rem; color:var(--gold); letter-spacing:5px; font-family:'Share Tech Mono',monospace; }}
+.logo-sub {{ font-size:.6rem; color:var(--gold); letter-spacing:5px; font-family:'Space Mono',monospace; }}
 .header-right {{ text-align:right; }}
-.clock {{ font-family:'Share Tech Mono',monospace; font-size:.78rem; color:var(--purple2); letter-spacing:2px; }}
+.clock {{ font-family:'Space Mono',monospace; font-size:.78rem; color:var(--purple2); letter-spacing:2px; }}
 .mode-badge {{
   display:inline-block; margin-top:6px; font-size:.58rem; letter-spacing:3px;
   border:1px solid var(--gold); color:var(--gold); padding:3px 10px;
-  font-family:'Share Tech Mono',monospace; box-shadow:0 0 8px rgba(255,255,255,0.2);
+  font-family:'Space Mono',monospace; box-shadow:0 0 8px rgba(255,255,255,0.2);
 }}
 .refresh-btn {{
   display:inline-block; margin-top:8px; margin-left:8px; font-size:.58rem; letter-spacing:3px;
   border:1px solid var(--purple2); color:var(--purple2); padding:3px 10px; background:transparent;
-  font-family:'Share Tech Mono',monospace; cursor:pointer; box-shadow:0 0 8px rgba(205,208,214,0.2);
+  font-family:'Space Mono',monospace; cursor:pointer; box-shadow:0 0 8px rgba(205,208,214,0.2);
 }}
 .refresh-btn:hover {{ background:rgba(205,208,214,0.12); }}
 
 /* SECTION LABEL */
 .section-label {{
-  font-family:'Orbitron',monospace; font-size:.67rem; letter-spacing:5px;
+  font-family:'Syncopate',sans-serif; font-weight:700; font-size:.67rem; letter-spacing:5px;
   color:var(--gold); margin-bottom:14px; display:flex; align-items:center; gap:12px;
   text-shadow:0 0 10px rgba(255,255,255,0.5);
 }}
@@ -1082,9 +1083,9 @@ header::after {{
   content:''; position:absolute; bottom:-1px; left:-1px; width:17px; height:17px;
   border-bottom:2px solid var(--purple); border-left:2px solid var(--purple);
 }}
-.card-label {{ font-size:.63rem; letter-spacing:2px; color:var(--dim); text-transform:uppercase; margin-bottom:10px; font-family:'Share Tech Mono',monospace; }}
-.card-value {{ font-family:'Orbitron',monospace; font-size:1.2rem; font-weight:700; line-height:1; }}
-.card-sub {{ font-size:.65rem; color:var(--dim); margin-top:8px; letter-spacing:1px; font-family:'Share Tech Mono',monospace; }}
+.card-label {{ font-size:.63rem; letter-spacing:2px; color:var(--dim); text-transform:uppercase; margin-bottom:10px; font-family:'Space Mono',monospace; }}
+.card-value {{ font-family:'Chakra Petch',sans-serif; font-size:1.2rem; font-weight:700; line-height:1; }}
+.card-sub {{ font-size:.65rem; color:var(--dim); margin-top:8px; letter-spacing:1px; font-family:'Space Mono',monospace; }}
 
 /* MARGIN METER */
 .margin-meter-wrap {{ margin-bottom:32px; }}
@@ -1115,19 +1116,19 @@ header::after {{
   box-shadow:0 0 16px currentColor;
 }}
 .chart-bar-count {{
-  font-family:'Orbitron',monospace; font-weight:900; font-size:1.1rem;
+  font-family:'Chakra Petch',sans-serif; font-weight:900; font-size:1.1rem;
   margin-bottom:8px; text-shadow:0 0 10px currentColor;
 }}
 .chart-bar-label {{
-  font-family:'Share Tech Mono',monospace; font-size:.63rem; letter-spacing:2px;
+  font-family:'Space Mono',monospace; font-size:.63rem; letter-spacing:2px;
   color:var(--dim); margin-top:10px;
 }}
 .chart-side {{
   display:flex; flex-direction:column; gap:14px; padding-left:28px; margin-left:24px;
   border-left:1px solid var(--border); min-width:150px;
 }}
-.chart-side-label {{ font-size:.6rem; letter-spacing:2px; color:var(--dim); font-family:'Share Tech Mono',monospace; }}
-.chart-side-val {{ font-family:'Orbitron',monospace; font-size:1.05rem; font-weight:700; }}
+.chart-side-label {{ font-size:.6rem; letter-spacing:2px; color:var(--dim); font-family:'Space Mono',monospace; }}
+.chart-side-val {{ font-family:'Chakra Petch',sans-serif; font-size:1.05rem; font-weight:700; }}
 
 /* WIN/LOSS BY PERIOD (Today / Week / Month / Year, side by side) */
 .period-grid {{
@@ -1138,7 +1139,7 @@ header::after {{
   display:flex; flex-direction:column; align-items:center;
 }}
 .period-card-label {{
-  font-family:'Share Tech Mono',monospace; font-size:.63rem; letter-spacing:2px;
+  font-family:'Space Mono',monospace; font-size:.63rem; letter-spacing:2px;
   color:var(--dim); margin-bottom:12px;
 }}
 .period-bars {{ display:flex; align-items:flex-end; gap:16px; height:90px; }}
@@ -1148,17 +1149,17 @@ header::after {{
   box-shadow:0 0 12px currentColor; transition:height .5s ease;
 }}
 .period-bar-count {{
-  font-family:'Orbitron',monospace; font-weight:900; font-size:.85rem;
+  font-family:'Chakra Petch',sans-serif; font-weight:900; font-size:.85rem;
   margin-bottom:6px; text-shadow:0 0 8px currentColor;
 }}
 .period-bar-label {{
-  font-family:'Share Tech Mono',monospace; font-size:.58rem; letter-spacing:2px;
+  font-family:'Space Mono',monospace; font-size:.58rem; letter-spacing:2px;
   color:var(--dim); margin-top:8px;
 }}
 .period-card-foot {{
   display:flex; justify-content:space-between; width:100%; margin-top:14px;
   padding-top:10px; border-top:1px solid var(--border);
-  font-family:'Orbitron',monospace; font-size:.72rem; font-weight:700; color:var(--text);
+  font-family:'Chakra Petch',sans-serif; font-size:.72rem; font-weight:700; color:var(--text);
 }}
 
 /* SYMBOL BIAS */
@@ -1172,8 +1173,8 @@ header::after {{
   content:''; position:absolute; top:-1px; right:-1px; width:13px; height:13px;
   border-top:1px solid var(--gold); border-right:1px solid var(--gold);
 }}
-.sym-name {{ font-family:'Share Tech Mono',monospace; font-size:.68rem; letter-spacing:3px; color:var(--dim); }}
-.sym-val  {{ font-family:'Orbitron',monospace; font-size:.82rem; font-weight:700; letter-spacing:2px; }}
+.sym-name {{ font-family:'Space Mono',monospace; font-size:.68rem; letter-spacing:3px; color:var(--dim); }}
+.sym-val  {{ font-family:'Chakra Petch',sans-serif; font-size:.82rem; font-weight:700; letter-spacing:2px; }}
 
 /* TABLE */
 .table-wrap {{
@@ -1186,13 +1187,13 @@ header::after {{
 }}
 table {{ width:100%; border-collapse:collapse; }}
 th {{
-  font-family:'Share Tech Mono',monospace; font-size:.63rem; letter-spacing:2px; text-transform:uppercase;
+  font-family:'Space Mono',monospace; font-size:.63rem; letter-spacing:2px; text-transform:uppercase;
   color:var(--gold); padding:12px 16px; text-align:left; border-bottom:1px solid var(--border); background:var(--bg3);
 }}
-td {{ padding:11px 16px; border-bottom:1px solid rgba(58,58,60,0.45); font-family:'Share Tech Mono',monospace; font-size:.83rem; }}
+td {{ padding:11px 16px; border-bottom:1px solid rgba(58,58,60,0.45); font-family:'Space Mono',monospace; font-size:.83rem; }}
 tr:last-child td {{ border-bottom:none; }}
 tr:hover td {{ background:rgba(205,208,214,0.05); }}
-.mono {{ font-family:'Share Tech Mono',monospace; }}
+.mono {{ font-family:'Space Mono',monospace; }}
 .accent {{ color:var(--purple2); }}
 .dim {{ color:var(--dim); }}
 
@@ -1229,9 +1230,9 @@ tr:hover td {{ background:rgba(205,208,214,0.05); }}
   clip-path:polygon(6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px),0 6px);
 }}
 .agent-node:hover .agent-icon {{ color:var(--gold); border-color:var(--gold); box-shadow:0 0 20px rgba(255,255,255,0.3) inset; }}
-.agent-name {{ font-family:'Orbitron',monospace; font-size:.7rem; font-weight:700; letter-spacing:3px; color:#fff; text-shadow:0 0 10px rgba(205,208,214,0.5); }}
-.agent-status {{ font-size:.62rem; color:var(--dim); line-height:1.55; font-family:'Share Tech Mono',monospace; }}
-.agent-freq {{ font-family:'Share Tech Mono',monospace; font-size:.57rem; letter-spacing:2px; color:var(--purple2); opacity:.85; border-top:1px solid rgba(58,58,60,0.55); padding-top:8px; width:100%; text-align:center; }}
+.agent-name {{ font-family:'Chakra Petch',sans-serif; font-size:.7rem; font-weight:700; letter-spacing:3px; color:#fff; text-shadow:0 0 10px rgba(205,208,214,0.5); }}
+.agent-status {{ font-size:.62rem; color:var(--dim); line-height:1.55; font-family:'Space Mono',monospace; }}
+.agent-freq {{ font-family:'Space Mono',monospace; font-size:.57rem; letter-spacing:2px; color:var(--purple2); opacity:.85; border-top:1px solid rgba(58,58,60,0.55); padding-top:8px; width:100%; text-align:center; }}
 
 /* COUNTDOWN */
 .countdown-wrap {{
@@ -1244,10 +1245,10 @@ tr:hover td {{ background:rgba(205,208,214,0.05); }}
   border-top:2px solid var(--gold); border-right:2px solid var(--gold);
 }}
 .countdown-num {{
-  font-family:'Orbitron',monospace; font-size:2.5rem; font-weight:900; color:var(--gold);
+  font-family:'Syncopate',sans-serif; font-size:2.5rem; font-weight:700; color:var(--gold);
   text-shadow:0 0 30px rgba(255,255,255,0.65),0 0 60px rgba(255,255,255,0.2); letter-spacing:4px;
 }}
-.countdown-label {{ font-family:'Share Tech Mono',monospace; font-size:.63rem; letter-spacing:2px; color:var(--dim); line-height:1.85; }}
+.countdown-label {{ font-family:'Space Mono',monospace; font-size:.63rem; letter-spacing:2px; color:var(--dim); line-height:1.85; }}
 
 /* FOOTER */
 footer {{
@@ -1258,7 +1259,7 @@ footer::before {{
   content:''; position:absolute; top:-1px; left:0; width:40%; height:1px;
   background:linear-gradient(90deg,var(--gold),transparent);
 }}
-.footer-txt {{ font-family:'Share Tech Mono',monospace; font-size:.58rem; color:var(--dim); letter-spacing:2px; }}
+.footer-txt {{ font-family:'Space Mono',monospace; font-size:.58rem; color:var(--dim); letter-spacing:2px; }}
 .live-dot {{
   display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--purple);
   margin-right:6px; box-shadow:0 0 10px var(--purple); animation:pulse 1.5s infinite; vertical-align:middle;
@@ -1283,7 +1284,7 @@ footer::before {{
 }}
 .chat-log {{
   height:260px; overflow-y:auto; margin-bottom:12px; padding-right:6px;
-  font-family:'Share Tech Mono',monospace; font-size:.78rem; line-height:1.6;
+  font-family:'Space Mono',monospace; font-size:.78rem; line-height:1.6;
 }}
 .chat-msg {{ margin-bottom:10px; }}
 .chat-msg .who {{ letter-spacing:2px; font-size:.65rem; opacity:.75; display:block; }}
@@ -1293,11 +1294,11 @@ footer::before {{
 .chat-input-row {{ display:flex; gap:10px; }}
 .chat-input-row input {{
   flex:1; background:var(--bg3); border:1px solid var(--border); color:#fff;
-  font-family:'Share Tech Mono',monospace; font-size:.8rem; padding:10px 12px; outline:none;
+  font-family:'Space Mono',monospace; font-size:.8rem; padding:10px 12px; outline:none;
 }}
 .chat-input-row input:focus {{ border-color:var(--purple); }}
 .chat-input-row button {{
-  background:var(--purple); border:none; color:#fff; font-family:'Orbitron',monospace;
+  background:var(--purple); border:none; color:#fff; font-family:'Chakra Petch',sans-serif;
   font-size:.7rem; letter-spacing:2px; padding:0 20px; cursor:pointer;
 }}
 .chat-input-row button:disabled {{ opacity:.5; cursor:default; }}
@@ -1441,14 +1442,14 @@ footer::before {{
 <!-- SYMBOL INTELLIGENCE -->
 <div class="section-label">SYMBOL INTELLIGENCE</div>
 <div class="sym-row">
-{sym_bias_html if sym_bias_html else '<span style="color:var(--dim);font-size:.73rem;font-family:Share Tech Mono,monospace;letter-spacing:2px">AWAITING REGIME CLASSIFICATION...</span>'}
+{sym_bias_html if sym_bias_html else '<span style="color:var(--dim);font-size:.73rem;font-family:Space Mono,monospace;letter-spacing:2px">AWAITING REGIME CLASSIFICATION...</span>'}
 </div>
 
 <!-- STRATEGY BREAKDOWN -->
 <div class="section-label">STRATEGY PERFORMANCE ({range_label}) &nbsp; {range_links}</div>
-<div style="margin-bottom:6px;color:var(--dim);font-size:.68rem;letter-spacing:1px;font-family:Share Tech Mono,monospace">BY STRATEGY (ALL SYMBOLS COMBINED)</div>
+<div style="margin-bottom:6px;color:var(--dim);font-size:.68rem;letter-spacing:1px;font-family:'Space Mono',monospace">BY STRATEGY (ALL SYMBOLS COMBINED)</div>
 {by_strategy_html}
-<div style="margin:14px 0 6px;color:var(--dim);font-size:.68rem;letter-spacing:1px;font-family:Share Tech Mono,monospace">BY STRATEGY + SYMBOL</div>
+<div style="margin:14px 0 6px;color:var(--dim);font-size:.68rem;letter-spacing:1px;font-family:'Space Mono',monospace">BY STRATEGY + SYMBOL</div>
 {breakdown_html}
 
 <!-- CHAT -->
