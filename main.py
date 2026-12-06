@@ -176,34 +176,34 @@ LOGIN_PAGE_HTML = """<!DOCTYPE html>
 <style>
 * {{ box-sizing:border-box; margin:0; padding:0; }}
 body {{
-  background:#050008; color:#DCC8FF; font-family:'Courier New',monospace;
+  background:#050505; color:#E6E6E6; font-family:'Courier New',monospace;
   min-height:100vh; display:flex; align-items:center; justify-content:center;
 }}
 .login-box {{
-  background:#0D0015; border:1px solid rgba(168,85,247,0.35);
+  background:#0D0D0D; border:1px solid rgba(200,203,209,0.35);
   padding:40px 36px; width:100%; max-width:340px; text-align:center;
 }}
 .login-title {{
   font-size:1.1rem; letter-spacing:4px; color:#fff; margin-bottom:6px;
-  text-shadow:0 0 20px rgba(168,85,247,0.7);
+  text-shadow:0 0 20px rgba(200,203,209,0.7);
 }}
 .login-sub {{
-  font-size:.65rem; letter-spacing:2px; color:#a855f7; margin-bottom:28px;
+  font-size:.65rem; letter-spacing:2px; color:#C9CDD3; margin-bottom:28px;
 }}
 input[type="password"] {{
-  width:100%; background:#150025; border:1px solid rgba(168,85,247,0.4);
-  color:#DCC8FF; font-family:'Courier New',monospace; font-size:1.1rem;
+  width:100%; background:#161616; border:1px solid rgba(200,203,209,0.4);
+  color:#E6E6E6; font-family:'Courier New',monospace; font-size:1.1rem;
   letter-spacing:6px; text-align:center; padding:12px; margin-bottom:18px;
   outline:none;
 }}
-input[type="password"]:focus {{ border-color:#a855f7; box-shadow:0 0 10px rgba(168,85,247,0.4); }}
+input[type="password"]:focus {{ border-color:#C9CDD3; box-shadow:0 0 10px rgba(200,203,209,0.4); }}
 button {{
-  width:100%; background:#a855f7; color:#050008; border:none; padding:12px;
+  width:100%; background:#C9CDD3; color:#050505; border:none; padding:12px;
   font-family:'Courier New',monospace; font-size:.8rem; letter-spacing:3px;
   font-weight:bold; cursor:pointer;
 }}
-button:hover {{ background:#c084fc; }}
-.error {{ color:#FF4757; font-size:.7rem; letter-spacing:1px; margin-bottom:16px; }}
+button:hover {{ background:#BFC3CA; }}
+.error {{ color:#E0464E; font-size:.7rem; letter-spacing:1px; margin-bottom:16px; }}
 </style>
 </head>
 <body>
@@ -757,10 +757,10 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
     total_trades= stats.get("total", 0)
     market_open = is_market_open()
 
-    regime_clr  = {"TRENDING_BULL":"#FFD700","TRENDING_BEAR":"#FF4757","RANGING":"#C77DFF","VOLATILE":"#FF6348","TRANSITIONING":"#9B30FF","UNKNOWN":"#4A2060"}.get(regime,"#4A2060")
-    cb_clr      = {"green":"#9B30FF","yellow":"#FFD700","red":"#FF4757"}.get(cb["status"],"#4A2060")
-    pnl_clr     = "#FFD700" if total_pnl >= 0 else "#FF4757"
-    mkt_clr     = "#9B30FF" if market_open else "#FF4757"
+    regime_clr  = {"TRENDING_BULL":"#FFFFFF","TRENDING_BEAR":"#E0464E","RANGING":"#B8BCC4","VOLATILE":"#9E9E9E","TRANSITIONING":"#D9DCE1","UNKNOWN":"#4A4A4A"}.get(regime,"#4A4A4A")
+    cb_clr      = {"green":"#D9DCE1","yellow":"#FFFFFF","red":"#E0464E"}.get(cb["status"],"#4A4A4A")
+    pnl_clr     = "#FFFFFF" if total_pnl >= 0 else "#E0464E"
+    mkt_clr     = "#D9DCE1" if market_open else "#E0464E"
     mkt_txt     = "ONLINE" if market_open else "WEEKEND"
 
     # Margin usage
@@ -768,7 +768,7 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
     margin_avail    = margin["margin_available"]
     margin_pct      = margin["margin_used_pct"]
     account_size    = margin["account_size"]
-    margin_clr      = "#FF4757" if margin_pct >= 60 else ("#FFD700" if margin_pct >= 30 else "#9B30FF")
+    margin_clr      = "#E0464E" if margin_pct >= 60 else ("#FFFFFF" if margin_pct >= 30 else "#D9DCE1")
 
     # Today's win/loss bar chart
     t_wins   = today_stats.get("wins", 0)
@@ -776,7 +776,7 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
     t_be     = today_stats.get("be", 0)
     t_total  = today_stats.get("total", 0)
     t_pnl    = today_stats.get("total_pnl", 0.0)
-    t_pnl_clr = "#FFD700" if t_pnl >= 0 else "#FF4757"
+    t_pnl_clr = "#FFFFFF" if t_pnl >= 0 else "#E0464E"
     t_win_rate_str = f"{today_stats['win_rate']:.0%}" if today_stats.get("win_rate") is not None else "---"
     bar_max   = max(t_wins, t_losses, 1)
     win_bar_h  = round((t_wins / bar_max) * 100)
@@ -792,18 +792,18 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
         l_h      = round((losses / p_max) * 100)
         total    = wins + losses
         wr_str   = f"{round((wins / total) * 100)}%" if total > 0 else "---"
-        pnl_clr_ = "#FFD700" if net_pnl >= 0 else "#FF4757"
+        pnl_clr_ = "#FFFFFF" if net_pnl >= 0 else "#E0464E"
         return f"""<div class="period-card">
           <div class="period-card-label">{period_label}</div>
           <div class="period-bars">
             <div class="period-col">
-              <div class="period-bar-count" style="color:#9B30FF">{wins}</div>
-              <div class="period-bar" style="height:{w_h}%;background:#9B30FF;color:#9B30FF"></div>
+              <div class="period-bar-count" style="color:#D9DCE1">{wins}</div>
+              <div class="period-bar" style="height:{w_h}%;background:#D9DCE1;color:#D9DCE1"></div>
               <div class="period-bar-label">W</div>
             </div>
             <div class="period-col">
-              <div class="period-bar-count" style="color:#FF4757">{losses}</div>
-              <div class="period-bar" style="height:{l_h}%;background:#FF4757;color:#FF4757"></div>
+              <div class="period-bar-count" style="color:#E0464E">{losses}</div>
+              <div class="period-bar" style="height:{l_h}%;background:#E0464E;color:#E0464E"></div>
               <div class="period-bar-label">L</div>
             </div>
           </div>
@@ -823,7 +823,7 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
     open_rows = ""
     for t in trades_open:
         d      = t["direction"].upper()
-        d_clr  = "#9B30FF" if d in ("BUY","LONG") else "#FF4757"
+        d_clr  = "#D9DCE1" if d in ("BUY","LONG") else "#E0464E"
         d_icon = "▲" if d in ("BUY","LONG") else "▼"
         sl_val  = t.get("sl")
         tp1_val = t.get("tp1")
@@ -840,15 +840,15 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
           <td class="mono" style="color:{d_clr}">{d_icon} {d}</td>
           <td class="mono dim">{t['strategy'].replace('_',' ').upper()}</td>
           <td class="mono">{t['entry_price']}</td>
-          <td class="mono" style="color:#FF4757">{sl_cell}</td>
-          <td class="mono" style="color:#9B30FF">{tp_cell}</td>
-          <td class="mono" style="color:#FFD700">{t['score']:.1f}</td>
+          <td class="mono" style="color:#E0464E">{sl_cell}</td>
+          <td class="mono" style="color:#D9DCE1">{tp_cell}</td>
+          <td class="mono" style="color:#FFFFFF">{t['score']:.1f}</td>
           <td class="mono dim">{t['entry_time'][:16].replace('T',' ')}</td>
         </tr>"""
 
     sym_bias_html = ""
     for sym, b in ctx.get("symbol_bias", {}).items():
-        bc = "#9B30FF" if b=="BULL" else "#FF4757" if b=="BEAR" else "#4A2060"
+        bc = "#D9DCE1" if b=="BULL" else "#E0464E" if b=="BEAR" else "#4A4A4A"
         sym_bias_html += f'<div class="sym-node"><span class="sym-name">{sym}</span><span class="sym-val" style="color:{bc}">{b}</span></div>'
 
     # Strategy breakdown (range selectable via ?days=, America/New_York) —
@@ -871,7 +871,7 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
             return f'<div style="color:var(--dim);font-size:.73rem;letter-spacing:2px;padding:16px 0;font-family:Share Tech Mono,monospace">{no_data_label}</div>'
         body_rows = "".join(row_builder(e) for e in rows_data)
         head_html = "".join(f"<th>{h}</th>" for h in headers)
-        t_pnl_c = "#FFD700" if totals["net_pnl"] >= 0 else "#FF4757"
+        t_pnl_c = "#FFFFFF" if totals["net_pnl"] >= 0 else "#E0464E"
         avg_r_total = totals.get("avg_r")
         avg_r_cell = f'{avg_r_total}' if avg_r_total is not None else "—"
         colspan = 2 if "SYMBOL" in headers else 1
@@ -880,8 +880,8 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
             f'<thead><tr>{head_html}</tr></thead>'
             f'<tbody>{body_rows}'
             f'<tr style="border-top:2px solid var(--border)"><td class="mono accent" colspan="{colspan}">TOTAL</td>'
-            f'<td class="mono">{totals["trades"]}</td><td class="mono" style="color:#9B30FF">{totals["wins"]}</td>'
-            f'<td class="mono" style="color:#FF4757">{totals["losses"]}</td><td class="mono">{totals["win_rate"]}%</td>'
+            f'<td class="mono">{totals["trades"]}</td><td class="mono" style="color:#D9DCE1">{totals["wins"]}</td>'
+            f'<td class="mono" style="color:#E0464E">{totals["losses"]}</td><td class="mono">{totals["win_rate"]}%</td>'
             f'<td class="mono" style="color:{t_pnl_c}">${totals["net_pnl"]:+.2f}</td>'
             f'<td class="mono dim">{avg_r_cell}</td></tr>'
             '</tbody></table></div>'
@@ -893,27 +893,27 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
             breakdown_data = _filter_breakdown(breakdown_data, strategy)
 
         def _per_symbol_row(e: dict) -> str:
-            pnl_c = "#FFD700" if e["net_pnl"] >= 0 else "#FF4757"
+            pnl_c = "#FFFFFF" if e["net_pnl"] >= 0 else "#E0464E"
             avg_r_cell = f'{e["avg_r"]}' if "avg_r" in e and e["avg_r"] is not None else "—"
             return f"""<tr>
               <td class="mono dim">{e['strategy'].replace('_',' ').upper()}</td>
               <td class="mono">{e['symbol']}</td>
               <td class="mono">{e['trades']}</td>
-              <td class="mono" style="color:#9B30FF">{e['wins']}</td>
-              <td class="mono" style="color:#FF4757">{e['losses']}</td>
+              <td class="mono" style="color:#D9DCE1">{e['wins']}</td>
+              <td class="mono" style="color:#E0464E">{e['losses']}</td>
               <td class="mono">{e['win_rate']}%</td>
               <td class="mono" style="color:{pnl_c}">${e['net_pnl']:+.2f}</td>
               <td class="mono dim">{avg_r_cell}</td>
             </tr>"""
 
         def _per_strategy_row(e: dict) -> str:
-            pnl_c = "#FFD700" if e["net_pnl"] >= 0 else "#FF4757"
+            pnl_c = "#FFFFFF" if e["net_pnl"] >= 0 else "#E0464E"
             avg_r_cell = f'{e["avg_r"]}' if "avg_r" in e and e["avg_r"] is not None else "—"
             return f"""<tr>
               <td class="mono dim">{e['strategy'].replace('_',' ').upper()}</td>
               <td class="mono">{e['trades']}</td>
-              <td class="mono" style="color:#9B30FF">{e['wins']}</td>
-              <td class="mono" style="color:#FF4757">{e['losses']}</td>
+              <td class="mono" style="color:#D9DCE1">{e['wins']}</td>
+              <td class="mono" style="color:#E0464E">{e['losses']}</td>
               <td class="mono">{e['win_rate']}%</td>
               <td class="mono" style="color:{pnl_c}">${e['net_pnl']:+.2f}</td>
               <td class="mono dim">{avg_r_cell}</td>
@@ -988,17 +988,17 @@ tick(); setInterval(tick, 1000);
 /* ── NEW PURPLE/GOLD DASHBOARD ── */
 
 :root {{
-  --purple:  #9B30FF;
-  --purple2: #C77DFF;
-  --gold:    #FFD700;
-  --red:     #FF4757;
-  --bg:      #050008;
-  --bg2:     #0D0015;
-  --bg3:     #150025;
-  --border:  #3D1060;
-  --borderb: rgba(155,48,255,0.25);
-  --dim:     #7A4A9A;
-  --text:    #DCC8FF;
+  --purple:  #D9DCE1;
+  --purple2: #B8BCC4;
+  --gold:    #FFFFFF;
+  --red:     #E0464E;
+  --bg:      #050505;
+  --bg2:     #0D0D0D;
+  --bg3:     #161616;
+  --border:  #2E2E2E;
+  --borderb: rgba(205,208,214,0.25);
+  --dim:     #8C8C8C;
+  --text:    #E6E6E6;
 }}
 
 * {{ box-sizing:border-box; margin:0; padding:0; }}
@@ -1018,7 +1018,7 @@ body {{
 
 body::after {{
   content:''; position:fixed; top:0; left:0; right:0; bottom:0;
-  background: repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(155,48,255,0.011) 3px,rgba(155,48,255,0.011) 4px);
+  background: repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(205,208,214,0.011) 3px,rgba(205,208,214,0.011) 4px);
   pointer-events:none; z-index:9999;
 }}
 
@@ -1035,32 +1035,33 @@ header::after {{
 }}
 .logo {{ display:flex; align-items:center; gap:16px; }}
 .logo-diamond {{ width:52px; height:52px; flex-shrink:0; }}
-.logo-diamond svg {{ width:100%; height:100%; filter:drop-shadow(0 0 14px rgba(155,48,255,0.9)); }}
+.logo-diamond svg {{ width:100%; height:100%; filter:drop-shadow(0 0 14px rgba(205,208,214,0.9)); }}
 .logo-text {{ line-height:1.25; }}
 .logo-title {{
   font-family:'Orbitron',monospace; font-size:1.55rem; font-weight:900; color:#fff;
-  letter-spacing:6px; text-shadow:0 0 30px rgba(155,48,255,0.85),0 0 60px rgba(155,48,255,0.3);
+  letter-spacing:6px; text-shadow:0 0 30px rgba(205,208,214,0.85),0 0 60px rgba(205,208,214,0.3);
 }}
+.logo-title {{ background:linear-gradient(180deg,#ffffff 0%,#d7dae0 38%,#8f949c 52%,#e9ebee 70%,#ffffff 100%); -webkit-background-clip:text; background-clip:text; color:transparent; }}
 .logo-sub {{ font-size:.6rem; color:var(--gold); letter-spacing:5px; font-family:'Share Tech Mono',monospace; }}
 .header-right {{ text-align:right; }}
 .clock {{ font-family:'Share Tech Mono',monospace; font-size:.78rem; color:var(--purple2); letter-spacing:2px; }}
 .mode-badge {{
   display:inline-block; margin-top:6px; font-size:.58rem; letter-spacing:3px;
   border:1px solid var(--gold); color:var(--gold); padding:3px 10px;
-  font-family:'Share Tech Mono',monospace; box-shadow:0 0 8px rgba(255,215,0,0.2);
+  font-family:'Share Tech Mono',monospace; box-shadow:0 0 8px rgba(255,255,255,0.2);
 }}
 .refresh-btn {{
   display:inline-block; margin-top:8px; margin-left:8px; font-size:.58rem; letter-spacing:3px;
   border:1px solid var(--purple2); color:var(--purple2); padding:3px 10px; background:transparent;
-  font-family:'Share Tech Mono',monospace; cursor:pointer; box-shadow:0 0 8px rgba(155,48,255,0.2);
+  font-family:'Share Tech Mono',monospace; cursor:pointer; box-shadow:0 0 8px rgba(205,208,214,0.2);
 }}
-.refresh-btn:hover {{ background:rgba(155,48,255,0.12); }}
+.refresh-btn:hover {{ background:rgba(205,208,214,0.12); }}
 
 /* SECTION LABEL */
 .section-label {{
   font-family:'Orbitron',monospace; font-size:.67rem; letter-spacing:5px;
   color:var(--gold); margin-bottom:14px; display:flex; align-items:center; gap:12px;
-  text-shadow:0 0 10px rgba(255,215,0,0.5);
+  text-shadow:0 0 10px rgba(255,255,255,0.5);
 }}
 .section-label::before {{ content:'◈'; color:var(--purple); font-size:.9rem; }}
 .section-label::after {{ content:''; flex:1; height:1px; background:linear-gradient(90deg,var(--border),transparent); }}
@@ -1072,7 +1073,7 @@ header::after {{
   clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px));
   transition:border-color .3s,box-shadow .3s;
 }}
-.card:hover {{ border-color:rgba(155,48,255,0.55); box-shadow:0 0 20px rgba(155,48,255,0.12) inset; }}
+.card:hover {{ border-color:rgba(205,208,214,0.55); box-shadow:0 0 20px rgba(205,208,214,0.12) inset; }}
 .card::before {{
   content:''; position:absolute; top:-1px; right:-1px; width:17px; height:17px;
   border-top:2px solid var(--gold); border-right:2px solid var(--gold);
@@ -1188,9 +1189,9 @@ th {{
   font-family:'Share Tech Mono',monospace; font-size:.63rem; letter-spacing:2px; text-transform:uppercase;
   color:var(--gold); padding:12px 16px; text-align:left; border-bottom:1px solid var(--border); background:var(--bg3);
 }}
-td {{ padding:11px 16px; border-bottom:1px solid rgba(61,16,96,0.45); font-family:'Share Tech Mono',monospace; font-size:.83rem; }}
+td {{ padding:11px 16px; border-bottom:1px solid rgba(58,58,60,0.45); font-family:'Share Tech Mono',monospace; font-size:.83rem; }}
 tr:last-child td {{ border-bottom:none; }}
-tr:hover td {{ background:rgba(155,48,255,0.05); }}
+tr:hover td {{ background:rgba(205,208,214,0.05); }}
 .mono {{ font-family:'Share Tech Mono',monospace; }}
 .accent {{ color:var(--purple2); }}
 .dim {{ color:var(--dim); }}
@@ -1203,7 +1204,7 @@ tr:hover td {{ background:rgba(155,48,255,0.05); }}
   text-align:center; gap:8px; transition:all .3s; cursor:default;
   clip-path:polygon(14px 0,calc(100% - 14px) 0,100% 14px,100% calc(100% - 14px),calc(100% - 14px) 100%,14px 100%,0 calc(100% - 14px),0 14px);
 }}
-.agent-node:hover {{ border-color:rgba(155,48,255,0.65); box-shadow:0 0 28px rgba(155,48,255,0.18) inset,0 0 20px rgba(155,48,255,0.12); transform:translateY(-2px); }}
+.agent-node:hover {{ border-color:rgba(205,208,214,0.65); box-shadow:0 0 28px rgba(205,208,214,0.18) inset,0 0 20px rgba(205,208,214,0.12); transform:translateY(-2px); }}
 .agent-node::before {{
   content:''; position:absolute; top:-1px; right:-1px; width:15px; height:15px;
   border-top:2px solid var(--gold); border-right:2px solid var(--gold);
@@ -1222,15 +1223,15 @@ tr:hover td {{ background:rgba(155,48,255,0.05); }}
   50% {{ opacity:.15; box-shadow:none; }}
 }}
 .agent-icon {{
-  width:44px; height:44px; border:1px solid rgba(155,48,255,0.45); background:var(--bg3);
+  width:44px; height:44px; border:1px solid rgba(205,208,214,0.45); background:var(--bg3);
   display:flex; align-items:center; justify-content:center; font-size:1.1rem; color:var(--purple2);
-  box-shadow:0 0 14px rgba(155,48,255,0.2) inset; transition:all .3s;
+  box-shadow:0 0 14px rgba(205,208,214,0.2) inset; transition:all .3s;
   clip-path:polygon(6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px),0 6px);
 }}
-.agent-node:hover .agent-icon {{ color:var(--gold); border-color:var(--gold); box-shadow:0 0 20px rgba(255,215,0,0.3) inset; }}
-.agent-name {{ font-family:'Orbitron',monospace; font-size:.7rem; font-weight:700; letter-spacing:3px; color:#fff; text-shadow:0 0 10px rgba(155,48,255,0.5); }}
+.agent-node:hover .agent-icon {{ color:var(--gold); border-color:var(--gold); box-shadow:0 0 20px rgba(255,255,255,0.3) inset; }}
+.agent-name {{ font-family:'Orbitron',monospace; font-size:.7rem; font-weight:700; letter-spacing:3px; color:#fff; text-shadow:0 0 10px rgba(205,208,214,0.5); }}
 .agent-status {{ font-size:.62rem; color:var(--dim); line-height:1.55; font-family:'Share Tech Mono',monospace; }}
-.agent-freq {{ font-family:'Share Tech Mono',monospace; font-size:.57rem; letter-spacing:2px; color:var(--purple2); opacity:.85; border-top:1px solid rgba(61,16,96,0.55); padding-top:8px; width:100%; text-align:center; }}
+.agent-freq {{ font-family:'Share Tech Mono',monospace; font-size:.57rem; letter-spacing:2px; color:var(--purple2); opacity:.85; border-top:1px solid rgba(58,58,60,0.55); padding-top:8px; width:100%; text-align:center; }}
 
 /* COUNTDOWN */
 .countdown-wrap {{
@@ -1244,7 +1245,7 @@ tr:hover td {{ background:rgba(155,48,255,0.05); }}
 }}
 .countdown-num {{
   font-family:'Orbitron',monospace; font-size:2.5rem; font-weight:900; color:var(--gold);
-  text-shadow:0 0 30px rgba(255,215,0,0.65),0 0 60px rgba(255,215,0,0.2); letter-spacing:4px;
+  text-shadow:0 0 30px rgba(255,255,255,0.65),0 0 60px rgba(255,255,255,0.2); letter-spacing:4px;
 }}
 .countdown-label {{ font-family:'Share Tech Mono',monospace; font-size:.63rem; letter-spacing:2px; color:var(--dim); line-height:1.85; }}
 
@@ -1262,9 +1263,9 @@ footer::before {{
   display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--purple);
   margin-right:6px; box-shadow:0 0 10px var(--purple); animation:pulse 1.5s infinite; vertical-align:middle;
 }}
-.glow-purple {{ text-shadow:0 0 14px rgba(155,48,255,.75); }}
-.glow-gold   {{ text-shadow:0 0 14px rgba(255,215,0,.75); }}
-.glow-red    {{ text-shadow:0 0 14px rgba(255,71,87,.75); }}
+.glow-purple {{ text-shadow:0 0 14px rgba(205,208,214,.75); }}
+.glow-gold   {{ text-shadow:0 0 14px rgba(255,255,255,.75); }}
+.glow-red    {{ text-shadow:0 0 14px rgba(224,70,78,.75); }}
 @keyframes pulse {{ 0%,100% {{ opacity:1; }} 50% {{ opacity:.25; }} }}
 @media (max-width:700px) {{
   .agent-map {{ grid-template-columns:repeat(2,1fr); }}
@@ -1288,7 +1289,7 @@ footer::before {{
 .chat-msg .who {{ letter-spacing:2px; font-size:.65rem; opacity:.75; display:block; }}
 .chat-msg.user .who {{ color:var(--gold); }}
 .chat-msg.bot .who {{ color:var(--purple2); }}
-.chat-msg .body {{ color:#e8e0f5; white-space:pre-wrap; }}
+.chat-msg .body {{ color:#ECECEC; white-space:pre-wrap; }}
 .chat-input-row {{ display:flex; gap:10px; }}
 .chat-input-row input {{
   flex:1; background:var(--bg3); border:1px solid var(--border); color:#fff;
@@ -1312,11 +1313,11 @@ footer::before {{
   <div class="logo">
     <div class="logo-diamond">
       <svg viewBox="0 0 50 50" xmlns="http://www.w3.org/2000/svg">
-        <polygon points="25,2 48,25 25,48 2,25" fill="rgba(5,0,8,0.85)" stroke="#9B30FF" stroke-width="1.5"/>
-        <polygon points="25,9 41,25 25,41 9,25" fill="none" stroke="#FFD700" stroke-width="0.8" opacity="0.65"/>
-        <polygon points="25,17 35,25 25,33 15,25" fill="rgba(155,48,255,0.28)" stroke="#9B30FF" stroke-width="1"/>
-        <line x1="2" y1="25" x2="48" y2="25" stroke="#FFD700" stroke-width="0.6" opacity="0.4"/>
-        <line x1="25" y1="2" x2="25" y2="48" stroke="#9B30FF" stroke-width="0.6" opacity="0.4"/>
+        <polygon points="25,2 48,25 25,48 2,25" fill="rgba(5,5,5,0.85)" stroke="#D9DCE1" stroke-width="1.5"/>
+        <polygon points="25,9 41,25 25,41 9,25" fill="none" stroke="#FFFFFF" stroke-width="0.8" opacity="0.65"/>
+        <polygon points="25,17 35,25 25,33 15,25" fill="rgba(205,208,214,0.28)" stroke="#D9DCE1" stroke-width="1"/>
+        <line x1="2" y1="25" x2="48" y2="25" stroke="#FFFFFF" stroke-width="0.6" opacity="0.4"/>
+        <line x1="25" y1="2" x2="25" y2="48" stroke="#D9DCE1" stroke-width="0.6" opacity="0.4"/>
       </svg>
     </div>
     <div class="logo-text">
@@ -1409,13 +1410,13 @@ footer::before {{
 <div class="chart-wrap">
   <div class="chart-bars">
     <div class="chart-col">
-      <div class="chart-bar-count" style="color:#9B30FF">{t_wins}</div>
-      <div class="chart-bar" style="height:{win_bar_h}%;background:#9B30FF;color:#9B30FF"></div>
+      <div class="chart-bar-count" style="color:#D9DCE1">{t_wins}</div>
+      <div class="chart-bar" style="height:{win_bar_h}%;background:#D9DCE1;color:#D9DCE1"></div>
       <div class="chart-bar-label">WINS</div>
     </div>
     <div class="chart-col">
-      <div class="chart-bar-count" style="color:#FF4757">{t_losses}</div>
-      <div class="chart-bar" style="height:{loss_bar_h}%;background:#FF4757;color:#FF4757"></div>
+      <div class="chart-bar-count" style="color:#E0464E">{t_losses}</div>
+      <div class="chart-bar" style="height:{loss_bar_h}%;background:#E0464E;color:#E0464E"></div>
       <div class="chart-bar-label">LOSSES</div>
     </div>
   </div>
@@ -1515,7 +1516,7 @@ footer::before {{
     <div class="agent-status">DAILY INTEL<br>MARKET SUMMARY</div>
     <div class="agent-freq">↻ 08:00 EST</div>
   </div>
-  <div class="agent-node" style="border-color:rgba(61,16,96,0.3);opacity:.4;border-style:dashed">
+  <div class="agent-node" style="border-color:rgba(58,58,60,0.3);opacity:.4;border-style:dashed">
     <div class="agent-icon" style="border-color:var(--dim);color:var(--dim)">+</div>
     <div class="agent-name" style="color:var(--dim)">EXPAND</div>
     <div class="agent-status">SLOT AVAILABLE</div>
@@ -1578,18 +1579,18 @@ Diamond.prototype.draw = function(cx, t) {{
   // Per-colour palettes: dk=darkest dm=dark-mid lm=light-mid lt=lightest
   var dk, dm, lm, lt, glowC, edC, glC;
   if (this.col === 'purple') {{
-    dk='rgba(12,0,30,0.97)';  dm='rgba(50,0,110,0.93)';
-    lm='rgba(130,50,215,0.88)'; lt='rgba(210,155,255,0.92)';
-    glowC='rgba(155,48,255,0.9)'; edC='#9B30FF'; glC='#F0DFFF';
+    dk='rgba(12,12,12,0.97)';  dm='rgba(34,34,36,0.93)';
+    lm='rgba(150,150,155,0.88)'; lt='rgba(215,217,221,0.92)';
+    glowC='rgba(205,208,214,0.9)'; edC='#D9DCE1'; glC='#F2F2F2';
   }} else if (this.col === 'white') {{
     // White/clear diamond: near-black interior, ice-blue/white reflections
-    dk='rgba(2,4,12,0.98)';   dm='rgba(8,15,38,0.94)';
-    lm='rgba(130,185,235,0.88)'; lt='rgba(220,240,255,0.94)';
-    glowC='rgba(190,220,255,0.82)'; edC='#B8D8FF'; glC='#FFFFFF';
+    dk='rgba(4,4,4,0.98)';   dm='rgba(10,10,12,0.94)';
+    lm='rgba(170,175,182,0.88)'; lt='rgba(232,233,235,0.94)';
+    glowC='rgba(200,203,208,0.82)'; edC='#D6D8DC'; glC='#FFFFFF';
   }} else {{
-    dk='rgba(28,10,0,0.97)';  dm='rgba(90,42,0,0.93)';
-    lm='rgba(205,145,8,0.88)'; lt='rgba(255,230,95,0.92)';
-    glowC='rgba(255,215,0,0.9)'; edC='#FFD700'; glC='#FFFCE0';
+    dk='rgba(14,14,14,0.97)';  dm='rgba(45,45,47,0.93)';
+    lm='rgba(160,163,168,0.88)'; lt='rgba(240,240,240,0.92)';
+    glowC='rgba(255,255,255,0.9)'; edC='#FFFFFF'; glC='#FAFAFA';
   }}
 
   // Helpers
@@ -1682,14 +1683,14 @@ for (var i = 0; i < 22; i++) {{ gems.push(new Diamond(true)); }}
 
 function drawGrid(t) {{
   var cols = 24, rows = 16, cw = W/cols, ch = H/rows;
-  c.strokeStyle = 'rgba(61,16,96,0.3)'; c.lineWidth = 0.5;
+  c.strokeStyle = 'rgba(58,58,60,0.3)'; c.lineWidth = 0.5;
   for (var r = 0; r <= rows; r++) {{ c.beginPath(); c.moveTo(0,r*ch); c.lineTo(W,r*ch); c.stroke(); }}
   for (var col = 0; col <= cols; col++) {{ c.beginPath(); c.moveTo(col*cw,0); c.lineTo(col*cw,H); c.stroke(); }}
   for (var nr = 2; nr < rows; nr += 4) {{
     for (var nc = 2; nc < cols; nc += 5) {{
       var g = (Math.sin(t*0.0008 + nr*1.3 + nc*0.7) + 1) / 2;
       var useG = (nr + nc) % 3 === 0;
-      c.fillStyle = useG ? 'rgba(255,215,0,' + (g*0.32) + ')' : 'rgba(155,48,255,' + (g*0.38) + ')';
+      c.fillStyle = useG ? 'rgba(255,255,255,' + (g*0.32) + ')' : 'rgba(205,208,214,' + (g*0.38) + ')';
       c.beginPath(); c.arc(nc*cw, nr*ch, 1.4 + g*0.6, 0, Math.PI*2); c.fill();
     }}
   }}
@@ -1706,8 +1707,8 @@ function drawBeams(t) {{
     var bx = W*b.sx + ox;
     c.save(); c.translate(bx, 0);
     var g = c.createLinearGradient(0,0,0,H);
-    if (b.gold) {{ g.addColorStop(0,'rgba(255,215,0,0.05)'); g.addColorStop(0.45,'rgba(255,215,0,0.02)'); }}
-    else {{ g.addColorStop(0,'rgba(155,48,255,0.055)'); g.addColorStop(0.45,'rgba(155,48,255,0.02)'); }}
+    if (b.gold) {{ g.addColorStop(0,'rgba(255,255,255,0.05)'); g.addColorStop(0.45,'rgba(255,255,255,0.02)'); }}
+    else {{ g.addColorStop(0,'rgba(205,208,214,0.055)'); g.addColorStop(0.45,'rgba(205,208,214,0.02)'); }}
     g.addColorStop(1,'rgba(0,0,0,0)');
     c.fillStyle = g;
     var bw = b.w;
@@ -1718,7 +1719,7 @@ function drawBeams(t) {{
 
 function drawCenterGlow() {{
   var g = c.createRadialGradient(W/2,H*0.4,0,W/2,H*0.4,W*0.55);
-  g.addColorStop(0,'rgba(155,48,255,0.045)'); g.addColorStop(0.5,'rgba(155,48,255,0.018)'); g.addColorStop(1,'rgba(0,0,0,0)');
+  g.addColorStop(0,'rgba(205,208,214,0.045)'); g.addColorStop(0.5,'rgba(205,208,214,0.018)'); g.addColorStop(1,'rgba(0,0,0,0)');
   c.fillStyle = g; c.fillRect(0,0,W,H);
 }}
 
