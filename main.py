@@ -63,6 +63,9 @@ PHASE           = int(os.getenv("PHASE", "2"))
 ALLOWED_SYMBOLS    = set(NOISE_CONFIG["symbols"])
 ALLOWED_STRATEGIES = {STRATEGY_NAME}
 MAX_CONCURRENT     = int(NOISE_CONFIG["max_open_trades"])
+# Dashboard colours: wins are white, losses are black with a white glow.
+WIN_CLR  = "#FFFFFF"
+LOSS_CLR = "#000;text-shadow:0 0 1px #fff,0 0 1px #fff,0 0 2px #fff,0 0 3px rgba(255,255,255,.85),0 0 10px rgba(255,255,255,.4)"
 NO_CIRCUIT_BREAKER = {"status": "green", "reason": "fee_tracker circuit breaker removed; daily limits enforced in /webhook"}
 WEBHOOK_SECRET  = os.getenv("WEBHOOK_SECRET", "hayden_private_key")
 ADMIN_SECRET    = os.getenv("ADMIN_SECRET", "")
@@ -758,10 +761,10 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
     total_trades= stats.get("total", 0)
     market_open = is_market_open()
 
-    regime_clr  = {"TRENDING_BULL":"#FFFFFF","TRENDING_BEAR":"#E0464E","RANGING":"#B8BCC4","VOLATILE":"#9E9E9E","TRANSITIONING":"#D9DCE1","UNKNOWN":"#4A4A4A"}.get(regime,"#4A4A4A")
-    cb_clr      = {"green":"#D9DCE1","yellow":"#FFFFFF","red":"#E0464E"}.get(cb["status"],"#4A4A4A")
-    pnl_clr     = "#FFFFFF" if total_pnl >= 0 else "#E0464E"
-    mkt_clr     = "#D9DCE1" if market_open else "#E0464E"
+    regime_clr  = {"TRENDING_BULL":"#FFFFFF","TRENDING_BEAR":"#8C8C8C","RANGING":"#B8BCC4","VOLATILE":"#9E9E9E","TRANSITIONING":"#D9DCE1","UNKNOWN":"#4A4A4A"}.get(regime,"#4A4A4A")
+    cb_clr      = {"green":"#FFFFFF","yellow":"#D9DCE1","red":LOSS_CLR}.get(cb["status"],"#4A4A4A")
+    pnl_clr     = WIN_CLR if total_pnl >= 0 else LOSS_CLR
+    mkt_clr     = "#FFFFFF" if market_open else "#6B6B6B"
     mkt_txt     = "ONLINE" if market_open else "WEEKEND"
 
     # Margin usage
@@ -769,7 +772,7 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
     margin_avail    = margin["margin_available"]
     margin_pct      = margin["margin_used_pct"]
     account_size    = margin["account_size"]
-    margin_clr      = "#E0464E" if margin_pct >= 60 else ("#FFFFFF" if margin_pct >= 30 else "#D9DCE1")
+    margin_clr      = "#FFFFFF" if margin_pct >= 60 else ("#D9DCE1" if margin_pct >= 30 else "#9E9E9E")
 
     # Today's win/loss bar chart
     t_wins   = today_stats.get("wins", 0)
@@ -777,7 +780,7 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
     t_be     = today_stats.get("be", 0)
     t_total  = today_stats.get("total", 0)
     t_pnl    = today_stats.get("total_pnl", 0.0)
-    t_pnl_clr = "#FFFFFF" if t_pnl >= 0 else "#E0464E"
+    t_pnl_clr = WIN_CLR if t_pnl >= 0 else LOSS_CLR
     t_win_rate_str = f"{today_stats['win_rate']:.0%}" if today_stats.get("win_rate") is not None else "---"
     bar_max   = max(t_wins, t_losses, 1)
     win_bar_h  = round((t_wins / bar_max) * 100)
@@ -793,18 +796,18 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
         l_h      = round((losses / p_max) * 100)
         total    = wins + losses
         wr_str   = f"{round((wins / total) * 100)}%" if total > 0 else "---"
-        pnl_clr_ = "#FFFFFF" if net_pnl >= 0 else "#E0464E"
+        pnl_clr_ = WIN_CLR if net_pnl >= 0 else LOSS_CLR
         return f"""<div class="period-card">
           <div class="period-card-label">{period_label}</div>
           <div class="period-bars">
             <div class="period-col">
-              <div class="period-bar-count" style="color:#D9DCE1">{wins}</div>
-              <div class="period-bar" style="height:{w_h}%;background:#D9DCE1;color:#D9DCE1"></div>
+              <div class="period-bar-count" style="color:#FFFFFF">{wins}</div>
+              <div class="period-bar" style="height:{w_h}%;background:#FFFFFF;color:#FFFFFF"></div>
               <div class="period-bar-label">W</div>
             </div>
             <div class="period-col">
-              <div class="period-bar-count" style="color:#E0464E">{losses}</div>
-              <div class="period-bar" style="height:{l_h}%;background:#E0464E;color:#E0464E"></div>
+              <div class="period-bar-count" style="color:#000;text-shadow:0 0 1px #fff,0 0 1px #fff,0 0 2px #fff,0 0 3px rgba(255,255,255,.85),0 0 10px rgba(255,255,255,.4)">{losses}</div>
+              <div class="period-bar" style="height:{l_h}%;background:#000;color:#000;border:1px solid rgba(255,255,255,.75);box-shadow:0 0 10px rgba(255,255,255,.65),0 0 22px rgba(255,255,255,.3)"></div>
               <div class="period-bar-label">L</div>
             </div>
           </div>
@@ -824,7 +827,7 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
     open_rows = ""
     for t in trades_open:
         d      = t["direction"].upper()
-        d_clr  = "#D9DCE1" if d in ("BUY","LONG") else "#E0464E"
+        d_clr  = "#FFFFFF" if d in ("BUY","LONG") else "#8C8C8C"
         d_icon = "▲" if d in ("BUY","LONG") else "▼"
         sl_val  = t.get("sl")
         tp1_val = t.get("tp1")
@@ -841,15 +844,15 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
           <td class="mono" style="color:{d_clr}">{d_icon} {d}</td>
           <td class="mono dim">{t['strategy'].replace('_',' ').upper()}</td>
           <td class="mono">{t['entry_price']}</td>
-          <td class="mono" style="color:#E0464E">{sl_cell}</td>
-          <td class="mono" style="color:#D9DCE1">{tp_cell}</td>
+          <td class="mono" style="color:#000;text-shadow:0 0 1px #fff,0 0 1px #fff,0 0 2px #fff,0 0 3px rgba(255,255,255,.85),0 0 10px rgba(255,255,255,.4)">{sl_cell}</td>
+          <td class="mono" style="color:#FFFFFF">{tp_cell}</td>
           <td class="mono" style="color:#FFFFFF">{t['score']:.1f}</td>
           <td class="mono dim">{t['entry_time'][:16].replace('T',' ')}</td>
         </tr>"""
 
     sym_bias_html = ""
     for sym, b in ctx.get("symbol_bias", {}).items():
-        bc = "#D9DCE1" if b=="BULL" else "#E0464E" if b=="BEAR" else "#4A4A4A"
+        bc = "#FFFFFF" if b=="BULL" else "#8C8C8C" if b=="BEAR" else "#4A4A4A"
         sym_bias_html += f'<div class="sym-node"><span class="sym-name">{sym}</span><span class="sym-val" style="color:{bc}">{b}</span></div>'
 
     # Strategy breakdown (range selectable via ?days=, America/New_York) —
@@ -872,7 +875,7 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
             return f'<div style="color:var(--dim);font-size:.73rem;letter-spacing:2px;padding:16px 0;font-family:Space Mono,monospace">{no_data_label}</div>'
         body_rows = "".join(row_builder(e) for e in rows_data)
         head_html = "".join(f"<th>{h}</th>" for h in headers)
-        t_pnl_c = "#FFFFFF" if totals["net_pnl"] >= 0 else "#E0464E"
+        t_pnl_c = WIN_CLR if totals["net_pnl"] >= 0 else LOSS_CLR
         avg_r_total = totals.get("avg_r")
         avg_r_cell = f'{avg_r_total}' if avg_r_total is not None else "—"
         colspan = 2 if "SYMBOL" in headers else 1
@@ -881,8 +884,8 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
             f'<thead><tr>{head_html}</tr></thead>'
             f'<tbody>{body_rows}'
             f'<tr style="border-top:2px solid var(--border)"><td class="mono accent" colspan="{colspan}">TOTAL</td>'
-            f'<td class="mono">{totals["trades"]}</td><td class="mono" style="color:#D9DCE1">{totals["wins"]}</td>'
-            f'<td class="mono" style="color:#E0464E">{totals["losses"]}</td><td class="mono">{totals["win_rate"]}%</td>'
+            f'<td class="mono">{totals["trades"]}</td><td class="mono" style="color:#FFFFFF">{totals["wins"]}</td>'
+            f'<td class="mono" style="color:#000;text-shadow:0 0 1px #fff,0 0 1px #fff,0 0 2px #fff,0 0 3px rgba(255,255,255,.85),0 0 10px rgba(255,255,255,.4)">{totals["losses"]}</td><td class="mono">{totals["win_rate"]}%</td>'
             f'<td class="mono" style="color:{t_pnl_c}">${totals["net_pnl"]:+.2f}</td>'
             f'<td class="mono dim">{avg_r_cell}</td></tr>'
             '</tbody></table></div>'
@@ -894,27 +897,27 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
             breakdown_data = _filter_breakdown(breakdown_data, strategy)
 
         def _per_symbol_row(e: dict) -> str:
-            pnl_c = "#FFFFFF" if e["net_pnl"] >= 0 else "#E0464E"
+            pnl_c = WIN_CLR if e["net_pnl"] >= 0 else LOSS_CLR
             avg_r_cell = f'{e["avg_r"]}' if "avg_r" in e and e["avg_r"] is not None else "—"
             return f"""<tr>
               <td class="mono dim">{e['strategy'].replace('_',' ').upper()}</td>
               <td class="mono">{e['symbol']}</td>
               <td class="mono">{e['trades']}</td>
-              <td class="mono" style="color:#D9DCE1">{e['wins']}</td>
-              <td class="mono" style="color:#E0464E">{e['losses']}</td>
+              <td class="mono" style="color:#FFFFFF">{e['wins']}</td>
+              <td class="mono" style="color:#000;text-shadow:0 0 1px #fff,0 0 1px #fff,0 0 2px #fff,0 0 3px rgba(255,255,255,.85),0 0 10px rgba(255,255,255,.4)">{e['losses']}</td>
               <td class="mono">{e['win_rate']}%</td>
               <td class="mono" style="color:{pnl_c}">${e['net_pnl']:+.2f}</td>
               <td class="mono dim">{avg_r_cell}</td>
             </tr>"""
 
         def _per_strategy_row(e: dict) -> str:
-            pnl_c = "#FFFFFF" if e["net_pnl"] >= 0 else "#E0464E"
+            pnl_c = WIN_CLR if e["net_pnl"] >= 0 else LOSS_CLR
             avg_r_cell = f'{e["avg_r"]}' if "avg_r" in e and e["avg_r"] is not None else "—"
             return f"""<tr>
               <td class="mono dim">{e['strategy'].replace('_',' ').upper()}</td>
               <td class="mono">{e['trades']}</td>
-              <td class="mono" style="color:#D9DCE1">{e['wins']}</td>
-              <td class="mono" style="color:#E0464E">{e['losses']}</td>
+              <td class="mono" style="color:#FFFFFF">{e['wins']}</td>
+              <td class="mono" style="color:#000;text-shadow:0 0 1px #fff,0 0 1px #fff,0 0 2px #fff,0 0 3px rgba(255,255,255,.85),0 0 10px rgba(255,255,255,.4)">{e['losses']}</td>
               <td class="mono">{e['win_rate']}%</td>
               <td class="mono" style="color:{pnl_c}">${e['net_pnl']:+.2f}</td>
               <td class="mono dim">{avg_r_cell}</td>
@@ -1266,7 +1269,7 @@ footer::before {{
 }}
 .glow-purple {{ text-shadow:0 0 14px rgba(205,208,214,.75); }}
 .glow-gold   {{ text-shadow:0 0 14px rgba(255,255,255,.75); }}
-.glow-red    {{ text-shadow:0 0 14px rgba(224,70,78,.75); }}
+.glow-red    {{ color:#000 !important; text-shadow:0 0 1px #fff,0 0 1px #fff,0 0 2px #fff,0 0 3px rgba(255,255,255,.85),0 0 10px rgba(255,255,255,.4); }}
 @keyframes pulse {{ 0%,100% {{ opacity:1; }} 50% {{ opacity:.25; }} }}
 @media (max-width:700px) {{
   .agent-map {{ grid-template-columns:repeat(2,1fr); }}
@@ -1435,13 +1438,13 @@ footer::before {{
 <div class="chart-wrap">
   <div class="chart-bars">
     <div class="chart-col">
-      <div class="chart-bar-count" style="color:#D9DCE1">{t_wins}</div>
-      <div class="chart-bar" style="height:{win_bar_h}%;background:#D9DCE1;color:#D9DCE1"></div>
+      <div class="chart-bar-count" style="color:#FFFFFF">{t_wins}</div>
+      <div class="chart-bar" style="height:{win_bar_h}%;background:#FFFFFF;color:#FFFFFF"></div>
       <div class="chart-bar-label">WINS</div>
     </div>
     <div class="chart-col">
-      <div class="chart-bar-count" style="color:#E0464E">{t_losses}</div>
-      <div class="chart-bar" style="height:{loss_bar_h}%;background:#E0464E;color:#E0464E"></div>
+      <div class="chart-bar-count" style="color:#000;text-shadow:0 0 1px #fff,0 0 1px #fff,0 0 2px #fff,0 0 3px rgba(255,255,255,.85),0 0 10px rgba(255,255,255,.4)">{t_losses}</div>
+      <div class="chart-bar" style="height:{loss_bar_h}%;background:#000;color:#000;border:1px solid rgba(255,255,255,.75);box-shadow:0 0 10px rgba(255,255,255,.65),0 0 22px rgba(255,255,255,.3)"></div>
       <div class="chart-bar-label">LOSSES</div>
     </div>
   </div>
