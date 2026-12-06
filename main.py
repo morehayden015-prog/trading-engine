@@ -1535,7 +1535,7 @@ footer::before {{
 </div>
 
 <script>
-// CANVAS BACKGROUND — purple grid + falling diamonds + light beams
+// CANVAS BACKGROUND — grid + light beams + rising chrome spheres + falling diamonds
 var canvas = document.getElementById('bg-canvas');
 var c = canvas.getContext('2d');
 var W, H;
@@ -1707,6 +1707,97 @@ Diamond.prototype.draw = function(cx, t) {{
   cx.restore();
 }};
 
+// ── CHROME SPHERES (liquid-metal balls that drift upward) ──
+// Classic chrome look: bright sky above a sharp horizon, dark floor below it,
+// a floor bounce at the bottom edge, moving strip-light reflections, a hot
+// specular highlight and a dark rim.
+function ChromeOrb(spread) {{ this.reset(spread); }}
+ChromeOrb.prototype.reset = function(spread) {{
+  this.r = 14 + Math.random() * 34;
+  this.x = Math.random() * W;
+  this.y = spread ? Math.random() * H : H + this.r + 40 + Math.random() * 200;
+  this.vy = -(0.08 + Math.random() * 0.22);
+  this.sway = 0.25 + Math.random() * 0.6;
+  this.phase = Math.random() * Math.PI * 2;
+  this.spin = 0.0004 + Math.random() * 0.0008;
+  this.op = 0.6 + Math.random() * 0.35;
+}};
+ChromeOrb.prototype.update = function(t) {{
+  this.y += this.vy;
+  this.x += Math.sin((t || 0) * 0.0004 + this.phase) * this.sway * 0.25;
+  if (this.y < -this.r - 60) this.reset(false);
+}};
+ChromeOrb.prototype.draw = function(cx, t) {{
+  var r = this.r, a = (t || 0) * this.spin + this.phase;
+  cx.save();
+  cx.translate(this.x, this.y);
+  cx.globalAlpha = this.op;
+
+  // soft halo
+  var halo = cx.createRadialGradient(0, 0, r * 0.9, 0, 0, r * 1.8);
+  halo.addColorStop(0, 'rgba(220,224,230,0.10)'); halo.addColorStop(1, 'rgba(220,224,230,0)');
+  cx.fillStyle = halo; cx.beginPath(); cx.arc(0, 0, r * 1.8, 0, Math.PI * 2); cx.fill();
+
+  cx.beginPath(); cx.arc(0, 0, r, 0, Math.PI * 2); cx.clip();
+
+  // sky -> curved horizon -> floor (the horizon bends with the ball, edges higher)
+  var hz = r * (0.2 + 0.05 * Math.sin(a * 0.7)), bend = r * 0.26;
+  var sky = cx.createLinearGradient(0, -r, 0, hz);
+  sky.addColorStop(0, '#fbfcfd'); sky.addColorStop(0.5, '#cfd3d9'); sky.addColorStop(0.9, '#737a83'); sky.addColorStop(1, '#3a3f46');
+  cx.fillStyle = sky; cx.fillRect(-r, -r, 2 * r, 2 * r);
+  cx.beginPath();
+  cx.moveTo(-r, hz - bend); cx.quadraticCurveTo(0, hz + bend * 0.9, r, hz - bend);
+  cx.lineTo(r, r); cx.lineTo(-r, r); cx.closePath();
+  var floor = cx.createLinearGradient(0, hz - bend, 0, r);
+  floor.addColorStop(0, '#08090b'); floor.addColorStop(0.45, '#262a30'); floor.addColorStop(0.8, '#6a717a'); floor.addColorStop(1, '#c4c9d0');
+  cx.fillStyle = floor; cx.fill();
+
+  // sharp bright horizon line along the same curve
+  cx.beginPath();
+  cx.moveTo(-r, hz - bend); cx.quadraticCurveTo(0, hz + bend * 0.9, r, hz - bend);
+  cx.strokeStyle = 'rgba(255,255,255,0.9)'; cx.lineWidth = Math.max(1, r * 0.035); cx.stroke();
+  cx.strokeStyle = 'rgba(255,255,255,0.25)'; cx.lineWidth = Math.max(2, r * 0.12); cx.stroke();
+
+  // strip-light reflections, bowed by the curvature, sliding as the ball turns
+  for (var k = 0; k < 3; k++) {{
+    var u = Math.sin(a + k * 2.1);
+    var x0 = u * r * 0.85, w = r * (0.04 + 0.05 * (1 - Math.abs(u)));
+    var top = -r * Math.sqrt(Math.max(0, 1 - u * u)) * 0.92, bot = hz - bend * (0.2 + 0.8 * u * u);
+    var bow = -u * r * 0.18;
+    cx.beginPath();
+    cx.moveTo(x0 - w, top + w); cx.quadraticCurveTo(x0 - w + bow, (top + bot) / 2, x0 - w * 0.5, bot);
+    cx.lineTo(x0 + w * 0.5, bot); cx.quadraticCurveTo(x0 + w + bow, (top + bot) / 2, x0 + w, top + w);
+    cx.closePath();
+    cx.fillStyle = 'rgba(255,255,255,' + (0.4 * (1 - Math.abs(u) * 0.55)) + ')';
+    cx.fill();
+  }}
+
+  // dark reflection of the room in the lower half
+  cx.fillStyle = 'rgba(0,0,0,0.35)';
+  cx.beginPath(); cx.ellipse(-r * 0.15, r * 0.45, r * 0.55, r * 0.22, -0.2, 0, Math.PI * 2); cx.fill();
+
+  // specular hotspot
+  var hs = cx.createRadialGradient(-r * 0.36, -r * 0.42, 0, -r * 0.36, -r * 0.42, r * 0.42);
+  hs.addColorStop(0, 'rgba(255,255,255,1)'); hs.addColorStop(0.25, 'rgba(255,255,255,0.75)'); hs.addColorStop(1, 'rgba(255,255,255,0)');
+  cx.fillStyle = hs; cx.fillRect(-r, -r, 2 * r, 2 * r);
+
+  // rim darkening (Fresnel edge) + thin bright rim on the lit side
+  var rim = cx.createRadialGradient(0, 0, r * 0.62, 0, 0, r);
+  rim.addColorStop(0, 'rgba(0,0,0,0)'); rim.addColorStop(0.85, 'rgba(0,0,0,0.25)'); rim.addColorStop(1, 'rgba(0,0,0,0.7)');
+  cx.fillStyle = rim; cx.fillRect(-r, -r, 2 * r, 2 * r);
+  cx.restore();
+
+  cx.save();
+  cx.translate(this.x, this.y);
+  cx.globalAlpha = this.op * 0.6;
+  cx.strokeStyle = 'rgba(255,255,255,0.55)'; cx.lineWidth = 0.8;
+  cx.beginPath(); cx.arc(0, 0, r - 0.5, Math.PI * 1.05, Math.PI * 1.6); cx.stroke();
+  cx.restore();
+}};
+
+var orbs = [];
+for (var oi = 0; oi < 5; oi++) {{ orbs.push(new ChromeOrb(true)); }}
+
 var gems = [];
 for (var i = 0; i < 22; i++) {{ gems.push(new Diamond(true)); }}
 
@@ -1755,6 +1846,7 @@ function drawCenterGlow() {{
 function animate(t) {{
   c.clearRect(0,0,W,H);
   drawCenterGlow(); drawGrid(t); drawBeams(t);
+  orbs.forEach(function(o) {{ o.update(t); o.draw(c, t); }});
   gems.forEach(function(d) {{ d.update(t); d.draw(c, t); }});
   requestAnimationFrame(animate);
 }}
