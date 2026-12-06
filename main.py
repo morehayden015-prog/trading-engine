@@ -1543,138 +1543,167 @@ function resize() {{ W = canvas.width = window.innerWidth; H = canvas.height = w
 resize();
 window.addEventListener('resize', resize);
 
-// ── REALISTIC BRILLIANT-CUT DIAMOND ──
+// ── REALISTIC ROUND BRILLIANT DIAMONDS (3D, 57 facets, studio-lit) ──
+// Ideal-cut proportions: table 57% of diameter, crown 16%, pavilion 43%.
+// Each facet's brightness comes from the light it reflects toward the viewer,
+// so facets flash black/white as the stone turns — the way real diamonds do.
+var FIRE = 0.3;   // rainbow "fire" flashes: 0 = pure black/white, 1 = strong
+
+var DIAMOND_MESH = (function() {{
+  var rt = 0.57, hc = 0.32, pd = 0.86, rs = 0.79, rl = 0.48, gt = 0.025;
+  function crownH(r) {{ return hc * (1 - r) / (1 - rt); }}
+  function pavH(r) {{ return -gt - pd * (1 - r); }}
+  function P(r, deg, h) {{ var a = deg * Math.PI / 180; return [r * Math.cos(a), h, r * Math.sin(a)]; }}
+  var F = [], k, a;
+  var tab = []; for (k = 0; k < 8; k++) tab.push(P(rt, k * 45, hc));
+  F.push({{ v: tab, kind: 'table' }});
+  for (k = 0; k < 8; k++) {{
+    a = k * 45;
+    var T0 = P(rt, a, hc), T1 = P(rt, a + 45, hc);
+    var S = P(rs, a + 22.5, crownH(rs)), Sp = P(rs, a - 22.5, crownH(rs));
+    var G0 = P(1, a, 0), Gh = P(1, a + 22.5, 0), G1 = P(1, a + 45, 0);
+    var B0 = P(1, a, -gt), Bh = P(1, a + 22.5, -gt), B1 = P(1, a + 45, -gt);
+    var L = P(rl, a + 22.5, pavH(rl)), Lp = P(rl, a - 22.5, pavH(rl)), C = [0, -gt - pd, 0];
+    F.push({{ v: [T0, T1, S], kind: 'star' }});
+    F.push({{ v: [T0, Sp, G0, S], kind: 'bezel' }});
+    F.push({{ v: [S, G0, Gh], kind: 'ugirdle' }});
+    F.push({{ v: [S, Gh, G1], kind: 'ugirdle' }});
+    F.push({{ v: [G0, B0, Bh, Gh], kind: 'girdle' }});
+    F.push({{ v: [Gh, Bh, B1, G1], kind: 'girdle' }});
+    F.push({{ v: [B0, Lp, C, L], kind: 'main' }});
+    F.push({{ v: [B0, Bh, L], kind: 'lgirdle' }});
+    F.push({{ v: [Bh, B1, L], kind: 'lgirdle' }});
+  }}
+  // outward unit normals (origin is inside the stone)
+  F.forEach(function(f) {{
+    var v = f.v, a0 = v[0], a1 = v[1], a2 = v[2];
+    var u = [a1[0] - a0[0], a1[1] - a0[1], a1[2] - a0[2]], w = [a2[0] - a0[0], a2[1] - a0[1], a2[2] - a0[2]];
+    var n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    var cx = 0, cy = 0, cz = 0;
+    v.forEach(function(p) {{ cx += p[0]; cy += p[1]; cz += p[2]; }});
+    if (n[0] * cx + n[1] * cy + n[2] * cz < 0) {{ n = [-n[0], -n[1], -n[2]]; }}
+    var len = Math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) || 1;
+    f.n = [n[0] / len, n[1] / len, n[2] / len];
+  }});
+  return F;
+}})();
+
+// Studio environment: overhead softbox, a key light, a rim light and strip lights.
+function diamondEnv(R) {{
+  var up = Math.max(0, R[1]);
+  var az = Math.atan2(R[0], R[2]);
+  var key = Math.pow(Math.max(0, R[0] * 0.5 + R[1] * 0.7 + R[2] * 0.5), 14);
+  var rim = Math.pow(Math.max(0, -R[0] * 0.62 + R[1] * 0.3 + R[2] * 0.72), 20) * 0.85;
+  var strips = Math.pow(0.5 + 0.5 * Math.sin(az * 5 + 1.3), 8) * up * 0.55;
+  return Math.min(1, 0.03 + 0.45 * Math.pow(up, 3) + key * 1.25 + rim + strips);
+}}
+
 function Diamond(spread) {{ this.reset(spread); }}
 Diamond.prototype.reset = function(spread) {{
   this.x = Math.random() * W;
-  this.y = spread ? Math.random() * H : -80 - Math.random() * 300;
-  this.s = 18 + Math.random() * 40;
-  this.vy = 0.16 + Math.random() * 0.42;
-  this.vx = (Math.random() - 0.5) * 0.2;
-  this.rot = Math.random() * Math.PI * 2;
-  this.rv  = (Math.random() - 0.5) * 0.006;
-  this.sparkPhase = Math.random() * Math.PI * 2;
-  var r = Math.random();
-  this.col = r < 0.48 ? 'purple' : (r < 0.78 ? 'white' : 'gold');
-  this.op  = 0.25 + Math.random() * 0.5;
+  this.y = spread ? Math.random() * H : -90 - Math.random() * 300;
+  this.s = 14 + Math.random() * 30;                       // radius in px
+  this.vy = 0.15 + Math.random() * 0.38;
+  this.vx = (Math.random() - 0.5) * 0.18;
+  this.theta = Math.random() * Math.PI * 2;               // spin around the vertical axis
+  this.w = (0.003 + Math.random() * 0.009) * (Math.random() < 0.5 ? -1 : 1);
+  this.psi0 = 0.32 + Math.random() * 0.42;                // tilt toward the viewer (see the table)
+  this.roll = (Math.random() - 0.5) * 0.7;
+  this.phase = Math.random() * Math.PI * 2;
+  this.op = 0.45 + Math.random() * 0.45;
 }};
-Diamond.prototype.update = function() {{
-  this.y += this.vy; this.x += this.vx; this.rot += this.rv;
+Diamond.prototype.update = function(t) {{
+  this.y += this.vy; this.x += this.vx; this.theta += this.w;
+  this.psi = this.psi0 + 0.12 * Math.sin((t || 0) * 0.0006 + this.phase);
   if (this.y > H + 90) this.reset(false);
 }};
 Diamond.prototype.draw = function(cx, t) {{
+  var s = this.s, ct = Math.cos(this.theta), st = Math.sin(this.theta);
+  var psi = this.psi || this.psi0, cp = Math.cos(psi), sp = Math.sin(psi);
+  function xf(p) {{                                        // yaw, then pitch
+    var x1 = p[0] * ct + p[2] * st, z1 = -p[0] * st + p[2] * ct, y1 = p[1];
+    return [x1, y1 * cp - z1 * sp, y1 * sp + z1 * cp];
+  }}
   cx.save();
   cx.translate(this.x, this.y);
-  cx.rotate(this.rot);
+  cx.rotate(this.roll);
   cx.globalAlpha = this.op;
-  var s = this.s;
 
-  // Brilliant-cut proportions (front/slight-angle view)
-  var tw = s * 0.58, ty = -s * 0.50;  // table: half-width, y
-  var gw = s * 0.80, gy =  s * 0.08;  // girdle: half-width, y
-  var cu = s * 0.96;                    // culet y (bottom tip)
-  var mx = gw * 0.44;                   // mid-girdle division x
-  var td = tw * 0.40;                   // crown inner division x
+  // faint halo behind the stone
+  var halo = cx.createRadialGradient(0, 0, 0, 0, 0, s * 1.6);
+  halo.addColorStop(0, 'rgba(255,255,255,0.07)'); halo.addColorStop(1, 'rgba(255,255,255,0)');
+  cx.fillStyle = halo; cx.beginPath(); cx.arc(0, 0, s * 1.6, 0, Math.PI * 2); cx.fill();
 
-  // Per-colour palettes: dk=darkest dm=dark-mid lm=light-mid lt=lightest
-  var dk, dm, lm, lt, glowC, edC, glC;
-  if (this.col === 'purple') {{
-    dk='rgba(12,12,12,0.97)';  dm='rgba(34,34,36,0.93)';
-    lm='rgba(150,150,155,0.88)'; lt='rgba(215,217,221,0.92)';
-    glowC='rgba(205,208,214,0.9)'; edC='#D9DCE1'; glC='#F2F2F2';
-  }} else if (this.col === 'white') {{
-    // White/clear diamond: near-black interior, ice-blue/white reflections
-    dk='rgba(4,4,4,0.98)';   dm='rgba(10,10,12,0.94)';
-    lm='rgba(170,175,182,0.88)'; lt='rgba(232,233,235,0.94)';
-    glowC='rgba(200,203,208,0.82)'; edC='#D6D8DC'; glC='#FFFFFF';
-  }} else {{
-    dk='rgba(14,14,14,0.97)';  dm='rgba(45,45,47,0.93)';
-    lm='rgba(160,163,168,0.88)'; lt='rgba(240,240,240,0.92)';
-    glowC='rgba(255,255,255,0.9)'; edC='#FFFFFF'; glC='#FAFAFA';
+  var best = null, bestB = 0, self = this;
+  function poly(f) {{
+    var pts = f.v.map(function(p) {{ var q = xf(p); return [q[0] * s, -q[1] * s]; }});
+    cx.beginPath(); cx.moveTo(pts[0][0], pts[0][1]);
+    for (var j = 1; j < pts.length; j++) cx.lineTo(pts[j][0], pts[j][1]);
+    cx.closePath();
+    return pts;
+  }}
+  function tone(b) {{ b = Math.pow(Math.min(1, b), 1.45); var g = Math.round(4 + 251 * b); return 'rgb(' + g + ',' + g + ',' + Math.min(255, g + 5) + ')'; }}
+
+  // Pass 1 — the back of the pavilion, seen THROUGH the crown (internal reflections)
+  for (var i = 0; i < DIAMOND_MESH.length; i++) {{
+    var f = DIAMOND_MESH[i];
+    if (f.kind !== 'main' && f.kind !== 'lgirdle') continue;
+    var n = xf(f.n);
+    if (n[2] >= 0) continue;
+    var d = -n[2];
+    var R = [-2 * d * n[0], -2 * d * n[1], -2 * d * n[2] - 1];
+    var b = diamondEnv([R[0], Math.abs(R[1]), R[2]]) * 0.95;
+    poly(f);
+    cx.globalAlpha = self.op;
+    cx.fillStyle = tone(b); cx.fill();
   }}
 
-  // Helpers
-  function grd(x0,y0,x1,y1,c0,c1) {{
-    var g = cx.createLinearGradient(x0,y0,x1,y1);
-    g.addColorStop(0,c0); g.addColorStop(1,c1); return g;
+  // Pass 2 — the facets facing us; crown/table are glass, so partly see-through
+  for (var i2 = 0; i2 < DIAMOND_MESH.length; i2++) {{
+    var f2 = DIAMOND_MESH[i2], n2 = xf(f2.n);
+    if (n2[2] <= 0.015) continue;
+    var d2 = n2[2];
+    var R2 = [2 * d2 * n2[0], 2 * d2 * n2[1], 2 * d2 * n2[2] - 1];
+    var b2 = diamondEnv(R2);
+    if (f2.kind === 'girdle') b2 = 0.22 + b2 * 0.45;
+    if (f2.kind === 'main' || f2.kind === 'lgirdle') b2 = 0.16 + b2 * 0.84;
+    var alpha = f2.kind === 'table' ? 0.5 : ((f2.kind === 'star' || f2.kind === 'bezel' || f2.kind === 'ugirdle') ? 0.78 : 1.0);
+    var pts = poly(f2);
+    cx.globalAlpha = self.op * alpha;
+    cx.fillStyle = tone(b2); cx.fill();
+    if (FIRE > 0 && b2 > 0.5 && ((i2 * 7 + Math.floor(self.theta * 6)) % 11 === 0)) {{
+      var hue = (i2 * 47 + self.theta * 90) % 360;
+      cx.fillStyle = 'hsla(' + hue + ',95%,62%,' + (FIRE * 0.45 * b2) + ')';
+      cx.fill();
+    }}
+    cx.globalAlpha = self.op;
+    cx.strokeStyle = 'rgba(255,255,255,' + (0.08 + 0.3 * b2) + ')';
+    cx.lineWidth = 0.5; cx.stroke();
+    if (b2 > bestB) {{
+      bestB = b2;
+      var mx = 0, my = 0; pts.forEach(function(p) {{ mx += p[0]; my += p[1]; }});
+      best = [mx / pts.length, my / pts.length];
+    }}
   }}
-  function quad(ax,ay,bx,by,px,py,qx,qy,fill) {{
-    cx.beginPath(); cx.moveTo(ax,ay); cx.lineTo(bx,by); cx.lineTo(px,py); cx.lineTo(qx,qy);
-    cx.closePath(); cx.fillStyle=fill; cx.fill();
+  cx.globalAlpha = self.op;
+
+  // star glint where a facet catches the light
+  var tw = 0.55 + 0.45 * Math.sin(t * 0.004 + this.phase);
+  var glint = Math.max(0, (bestB - 0.82) / 0.18) * tw;
+  if (best && glint > 0.02) {{
+    cx.globalAlpha = this.op * glint;
+    var gr = cx.createRadialGradient(best[0], best[1], 0, best[0], best[1], s * 0.45);
+    gr.addColorStop(0, 'rgba(255,255,255,0.95)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    cx.fillStyle = gr; cx.beginPath(); cx.arc(best[0], best[1], s * 0.45, 0, Math.PI * 2); cx.fill();
+    var L = s * (0.9 + 0.5 * glint);
+    [[1, 0, 1], [0, 1, 1], [0.7, 0.7, 0.45], [0.7, -0.7, 0.45]].forEach(function(r) {{
+      var len = L * r[2];
+      var lg = cx.createLinearGradient(best[0] - r[0] * len, best[1] - r[1] * len, best[0] + r[0] * len, best[1] + r[1] * len);
+      lg.addColorStop(0, 'rgba(255,255,255,0)'); lg.addColorStop(0.5, 'rgba(255,255,255,0.95)'); lg.addColorStop(1, 'rgba(255,255,255,0)');
+      cx.strokeStyle = lg; cx.lineWidth = r[2] > 0.5 ? 1.2 : 0.7;
+      cx.beginPath(); cx.moveTo(best[0] - r[0] * len, best[1] - r[1] * len); cx.lineTo(best[0] + r[0] * len, best[1] + r[1] * len); cx.stroke();
+    }});
   }}
-  function tri(ax,ay,bx,by,px,py,fill) {{
-    cx.beginPath(); cx.moveTo(ax,ay); cx.lineTo(bx,by); cx.lineTo(px,py);
-    cx.closePath(); cx.fillStyle=fill; cx.fill();
-  }}
-
-  // ── CROWN: 4 filled quadrilateral facets ──
-  // Alternate dark/light to simulate angled planes catching different light
-  quad(-tw,ty, -gw,gy, -mx,gy, -td,ty, grd(-gw,gy,-td,ty,dm,dk));   // far-left  (dark)
-  quad(-td,ty, -mx,gy,  0,gy,   0,ty,  grd(-mx,gy,0,ty,lm,lt));     // near-left (light)
-  quad(  0,ty,   0,gy, mx,gy,  td,ty,  grd(0,gy,td,ty,dm,dk));      // near-right(dark)
-  quad( td,ty,  mx,gy, gw,gy,  tw,ty,  grd(mx,gy,tw,ty,lm,lt));     // far-right (light)
-
-  // ── TABLE: reflective flat top ──
-  var tg = cx.createLinearGradient(-tw,ty,tw,ty);
-  tg.addColorStop(0,lt); tg.addColorStop(0.28,dk); tg.addColorStop(0.55,lt); tg.addColorStop(1,dm);
-  quad(-tw,ty, -td,ty, td,ty, tw,ty, tg);  // degenerate line — table is just the top edge,
-  // draw it as a thin strip:
-  cx.beginPath(); cx.moveTo(-tw,ty); cx.lineTo(tw,ty);
-  cx.strokeStyle=glC; cx.lineWidth=2.0; cx.stroke();
-
-  // ── PAVILION: 4 filled triangular facets ──
-  tri(-gw,gy, -mx,gy,  0,cu, grd(-gw,gy,0,cu,lm,dk));   // far-left  (light→dark)
-  tri(-mx,gy,   0,gy,  0,cu, grd(-mx,gy,0,cu,lt,lm));    // near-left (bright)
-  tri(  0,gy,  mx,gy,  0,cu, grd(0,gy,mx,gy,dk,lm));     // near-right(dark→mid)
-  tri( mx,gy,  gw,gy,  0,cu, grd(mx,gy,0,cu,dm,lt));     // far-right (mid→light)
-
-  // ── GLOW SILHOUETTE ──
-  cx.shadowColor=glowC; cx.shadowBlur=18;
-  cx.strokeStyle=edC; cx.lineWidth=1.1;
-  cx.beginPath();
-  cx.moveTo(-tw,ty); cx.lineTo(tw,ty);
-  cx.lineTo(gw,gy); cx.lineTo(0,cu); cx.lineTo(-gw,gy); cx.closePath();
-  cx.stroke();
-  cx.shadowBlur=0;
-
-  // ── INTERIOR FACET LINES ──
-  cx.globalAlpha = this.op * 0.48;
-  cx.strokeStyle = edC; cx.lineWidth = 0.55;
-  [[-td,ty,-mx,gy],[0,ty,0,gy],[td,ty,mx,gy],[-mx,gy,0,cu],[mx,gy,0,cu]].forEach(function(l) {{
-    cx.beginPath(); cx.moveTo(l[0],l[1]); cx.lineTo(l[2],l[3]); cx.stroke();
-  }});
-
-  // Girdle bright line
-  cx.globalAlpha = this.op;
-  cx.strokeStyle = edC; cx.lineWidth = 1.1;
-  cx.beginPath(); cx.moveTo(-gw,gy); cx.lineTo(gw,gy); cx.stroke();
-
-  // ── EDGE HIGHLIGHTS (simulate key light) ──
-  cx.strokeStyle = glC;
-  cx.lineWidth = 1.6;
-  cx.beginPath(); cx.moveTo(tw,ty); cx.lineTo(gw,gy); cx.stroke();  // right crown edge
-  cx.lineWidth = 1.1;
-  cx.beginPath(); cx.moveTo(-gw,gy); cx.lineTo(0,cu); cx.stroke(); // left pavilion edge
-
-  // Culet glint
-  cx.lineWidth = 1.5;
-  var cg = s*0.04;
-  cx.beginPath(); cx.moveTo(-cg,cu); cx.lineTo(cg,cu); cx.stroke();
-
-  // ── 4-POINTED SPARKLE FLASH ──
-  var flash = (Math.sin(t*0.003 + this.sparkPhase) + 1) * 0.5;
-  if (flash > 0.64) {{
-    cx.globalAlpha = this.op * ((flash-0.64)/0.36);
-    cx.strokeStyle = glC;
-    var ss = s*0.16, spx = tw*0.22, spy = ty + s*0.05;
-    cx.lineWidth = 1.1;
-    cx.beginPath(); cx.moveTo(spx-ss,spy); cx.lineTo(spx+ss,spy); cx.stroke();
-    cx.beginPath(); cx.moveTo(spx,spy-ss*0.75); cx.lineTo(spx,spy+ss*0.75); cx.stroke();
-    cx.lineWidth = 0.55;
-    cx.beginPath(); cx.moveTo(spx-ss*0.6,spy-ss*0.6); cx.lineTo(spx+ss*0.6,spy+ss*0.6); cx.stroke();
-    cx.beginPath(); cx.moveTo(spx+ss*0.6,spy-ss*0.6); cx.lineTo(spx-ss*0.6,spy+ss*0.6); cx.stroke();
-  }}
-
   cx.restore();
 }};
 
