@@ -185,3 +185,27 @@ def test_open_trades_show_the_real_stop_not_the_old_fixed_levels(bot):
     client.post("/webhook", json=_sig())
     t = client.get("/trades").json()[0]
     assert t["sl"] == 21460.0 and t["tp1"] is None
+
+
+def test_scanner_waits_for_delayed_yahoo_candle(monkeypatch):
+    """Yahoo delays CME futures ~10 min: the scanner must keep retrying until the
+    candle ending at the mark arrives, then evaluate it (it used to give up after 3 min)."""
+    import asyncio
+    import scanner
+    full = build(UP)                                   # has the 9:55 candle
+    late = build(UP, until="09:55")                    # 9:55 candle not published yet
+    calls = {"n": 0}
+
+    def fake_fetch(symbol, period="60d"):
+        calls["n"] += 1
+        return late if calls["n"] < 4 else full        # arrives on the 4th try
+    seen = []
+
+    async def fake_sleep(s):
+        return None
+    monkeypatch.setattr(scanner, "fetch_5m", fake_fetch)
+    monkeypatch.setattr(scanner, "_now", lambda: MARK + timedelta(minutes=2))
+    monkeypatch.setattr(scanner.asyncio, "sleep", fake_sleep)
+    monkeypatch.setattr(scanner, "detect_noise_momentum", lambda df, mark, symbol: (seen.append(len(df)) or (None, "inside_noise")))
+    asyncio.run(scanner.scan_mark(MARK))
+    assert calls["n"] == 4 and seen == [len(full)]

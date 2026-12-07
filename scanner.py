@@ -29,8 +29,13 @@ logger = logging.getLogger(__name__)
 
 WEBHOOK_URL    = os.getenv("SCANNER_WEBHOOK_URL", "http://localhost:8000/webhook")
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "hayden_private_key")
-DATA_DELAY_SEC = 45          # give yfinance time to publish the candle that just closed
-DATA_RETRIES   = 6           # then retry every 30s for up to 3 more minutes
+DATA_DELAY_SEC = 30          # first look 30s after the half hour
+DATA_WAIT_MAX  = 15 * 60     # Yahoo delays CME futures ~10 min: keep retrying up to 15 min after the mark
+DATA_RETRY_SEC = 30
+
+
+def _now() -> datetime:
+    return datetime.now(ET)
 
 
 def fetch_5m(symbol: str, period: str = "60d") -> pd.DataFrame | None:
@@ -70,15 +75,24 @@ async def scan_mark(mark: datetime) -> int:
     """Check every enabled symbol at one half-hour mark. Returns signals sent."""
     sent = 0
     for symbol in NOISE_CONFIG["symbols"]:
-        df = None
-        for attempt in range(DATA_RETRIES + 1):
+        df, have = None, False
+        deadline = mark + timedelta(seconds=DATA_WAIT_MAX)
+        while True:
             df = await asyncio.to_thread(fetch_5m, symbol)
-            if df is not None and (df.index + pd.Timedelta(minutes=5) == pd.Timestamp(mark)).any():
+            have = df is not None and (df.index + pd.Timedelta(minutes=5) == pd.Timestamp(mark)).any()
+            if have or _now() >= deadline:
                 break
-            await asyncio.sleep(30)
+            await asyncio.sleep(DATA_RETRY_SEC)
         if df is None:
             logger.warning(f"[scanner] {symbol} {mark:%H:%M}: no data, skipped")
             continue
+        if not have:
+            last = df.index[-1] + pd.Timedelta(minutes=5)
+            logger.warning(f"[scanner] {symbol} {mark:%H:%M}: candle ending at the mark never arrived "
+                           f"(latest data ends {last:%H:%M} ET) — skipped")
+            continue
+        lag = (_now() - mark).total_seconds() / 60
+        logger.info(f"[scanner] {symbol} {mark:%H:%M}: data in after {lag:.1f} min")
 
         sig, reason = detect_noise_momentum(df, mark, symbol=symbol)
         if not sig:
