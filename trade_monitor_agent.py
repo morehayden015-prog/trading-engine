@@ -318,6 +318,11 @@ async def _close_noise(trade: dict, price: float, tp_used: str):
     pnl, risk_pct, risk_usd = _close_trade_in_db(trade["trade_id"], result, price)
     log.info(f"{trade['trade_id']} | {NOISE_STRATEGY} {result} @ {price} ({tp_used}) | P&L={pnl:+.2f}")
     try:
+        import shadow_options
+        await asyncio.to_thread(shadow_options.close_shadow, trade["trade_id"])   # record-only QQQ option exit
+    except Exception:
+        pass
+    try:
         from alerts import send_trade_closed
         await send_trade_closed(trade_id=trade["trade_id"], symbol=trade["symbol"], result=result,
                                 exit_price=price, pnl=pnl, tp_used=tp_used, win_rate=None,

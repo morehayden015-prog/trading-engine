@@ -122,6 +122,7 @@ def bot(tmp_path, monkeypatch):
     async def fake_alert(**kw):
         sent.append(kw)
     monkeypatch.setattr(main, "send_trade_alert", fake_alert)
+    monkeypatch.setattr(main.shadow_options, "open_shadow", lambda trade, **k: None)   # no network in tests
     # the seeded DB has 3 old OPEN trades; close them so the 1-open-trade limit starts clear
     conn = sqlite3.connect(path)
     conn.execute("UPDATE paper_trades SET status='CLOSED', result='BE', pnl=0 WHERE status='OPEN'")
@@ -209,3 +210,70 @@ def test_scanner_waits_for_delayed_yahoo_candle(monkeypatch):
     monkeypatch.setattr(scanner, "detect_noise_momentum", lambda df, mark, symbol: (seen.append(len(df)) or (None, "inside_noise")))
     asyncio.run(scanner.scan_mark(MARK))
     assert calls["n"] == 4 and seen == [len(full)]
+
+
+
+# ── QQQ options shadow (record only) ─────────────────────────────────────────
+
+class _Chain:
+    def __init__(self, calls, puts):
+        self.calls, self.puts = calls, puts
+
+
+class FakeQQQ:
+    """Minimal yfinance.Ticker stand-in: QQQ at `spot`, strikes 595-605, one quote per strike."""
+    def __init__(self, spot=600.0, mid=4.0):
+        self.fast_info = {"lastPrice": spot}
+        self.options = ("2026-12-02", "2026-12-03", "2026-12-04")
+        self.mid = mid
+
+    def option_chain(self, expiry):
+        strikes = [595.0, 600.0, 605.0]
+        def df(kind):
+            return pd.DataFrame({
+                "contractSymbol": [f"QQQ{expiry.replace('-', '')}{kind}{int(k)}" for k in strikes],
+                "strike": strikes, "bid": [self.mid - 0.05] * 3, "ask": [self.mid + 0.05] * 3,
+                "lastPrice": [self.mid] * 3, "lastTradeDate": ["2026-12-02 15:00:00"] * 3})
+        return _Chain(df("C"), df("P"))
+
+
+def test_shadow_open_and_close_records_option_pnl(tmp_path, monkeypatch):
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "t.db"))
+    import importlib, shadow_options
+    importlib.reload(shadow_options)
+    rec = shadow_options.open_shadow({"trade_id": "T1", "strategy": "noise_momentum", "direction": "buy"},
+                                     ticker_factory=lambda s: FakeQQQ(mid=4.0), today="2026-12-02")
+    assert rec["option_type"] == "call" and rec["strike"] == 600.0
+    assert rec["expiry"] == "2026-12-03"                       # "next" = first expiry after today
+    assert rec["entry_price"] == pytest.approx(4.05)           # buys at the ask
+    up = shadow_options.close_shadow("T1", ticker_factory=lambda s: FakeQQQ(mid=6.0))
+    assert up["exit_price"] == pytest.approx(5.95)             # sells at the bid
+    assert up["pnl_per_contract"] == pytest.approx(190.0)      # (5.95 - 4.05) * 100
+    s = shadow_options.summary()
+    assert s["closed"] == 1 and s["wins"] == 1
+
+
+def test_shadow_short_uses_put_and_failures_never_raise(tmp_path, monkeypatch):
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "t.db"))
+    import importlib, shadow_options
+    importlib.reload(shadow_options)
+    rec = shadow_options.open_shadow({"trade_id": "T2", "strategy": "noise_momentum", "direction": "sell"},
+                                     ticker_factory=lambda s: FakeQQQ(), today="2026-12-02")
+    assert rec["option_type"] == "put"
+
+    def boom(s):
+        raise RuntimeError("yahoo down")
+    assert shadow_options.open_shadow({"trade_id": "T3", "strategy": "noise_momentum", "direction": "buy"},
+                                      ticker_factory=boom) is None
+    assert shadow_options.close_shadow("T2", ticker_factory=boom) is None
+    statuses = {r["trade_id"]: r["status"] for r in shadow_options.summary()["rows"]}
+    assert statuses == {"T2": "ERROR", "T3": "ERROR"}
+
+
+def test_shadow_endpoint_and_dashboard_panel(bot):
+    main, client, path, sent = bot
+    assert client.get("/shadow-options").status_code == 200
+    ok = client.post("/login", data={"passcode": "pc-for-tests"})
+    client.cookies.set(main.SESSION_COOKIE_NAME, ok.cookies[main.SESSION_COOKIE_NAME])
+    page = client.get("/dashboard?days=0")
+    assert page.status_code == 200 and "QQQ OPTIONS SHADOW" in page.text

@@ -101,3 +101,17 @@ the machinery matches the backtest:
 
 Before any real money (Phase 3): at least ~60–100 paper trades, a decision on account size (whole
 MNQ contracts don't fit 1% of $10k on most signals), and broker fills compared to paper fills.
+
+## QQQ options shadow (record only)
+
+Every noise_momentum entry is mirrored — on paper, never traded — by the matching
+QQQ option (QQQ tracks the Nasdaq-100, same as NQ): a call for a long, a put for a
+short, strike nearest QQQ's price, nearest expiry after today (`SHADOW_CONFIG` in
+`shadow_options.py`; set `expiry_mode` to `"0dte"` for same-day options). It records
+the **ask** at entry and the **bid** when the futures trade closes, so the result
+includes the spread you'd really pay.
+
+See it on the dashboard ("QQQ OPTIONS SHADOW") or at `/shadow-options`. Compare its
+win rate and return against the futures trades before deciding on options. Yahoo's
+option quotes can be delayed; each row stores the quote's last-trade time. Rows marked
+ERROR mean Yahoo didn't return a quote — the futures trade is unaffected.

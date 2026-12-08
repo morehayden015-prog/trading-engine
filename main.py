@@ -28,6 +28,7 @@ from db_backup import daily_backup_loop, list_backups, resolve_backup, restore_i
 from news_checker import is_news_blackout
 from scanner import start_scanner
 from noise_strategy import NOISE_CONFIG, STRATEGY_NAME
+import shadow_options
 # trade_monitor_agent_loop is the single owner of trade closing: it covers all
 # 8 traded symbols and handles BE-moves and partial TP1 exits. auto_labeler.py
 # used to duplicate that job for XAUUSD/ES/NQ/CL with different TP/SL logic and
@@ -349,6 +350,9 @@ async def webhook(request: Request):
     except Exception as e:
         log.error(f"Discord alert failed: {e}")
     log.info(f"Trade opened: {trade}")
+    # QQQ options shadow: records what the matching option would have done. Never trades,
+    # runs in the background so a slow/failed quote can't delay or block the futures trade.
+    asyncio.create_task(asyncio.to_thread(shadow_options.open_shadow, trade))
     return JSONResponse({"status": "executed", "trade": trade})
 
 
@@ -394,6 +398,12 @@ async def health():
         "migrations":      len(MIGRATION_REPORT["already_applied"]) + len(MIGRATION_REPORT["applied_now"]),
         "dashboard":       "disabled" if _PASSCODE_PROBLEM else "enabled",
     })
+
+
+@app.get("/shadow-options")
+async def shadow_options_endpoint():
+    """QQQ options shadow results (record only), next to each futures trade's P&L."""
+    return JSONResponse(await asyncio.to_thread(shadow_options.summary))
 
 
 @app.get("/trades")
@@ -942,6 +952,40 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
         breakdown_html = err_html
         by_strategy_html = err_html
 
+    # QQQ options shadow panel (record only)
+    try:
+        sh = shadow_options.summary(limit=15)
+        if not sh.get("rows"):
+            shadow_html = ('<div style="color:var(--dim);font-size:.73rem;letter-spacing:2px;padding:16px 0;'
+                           'font-family:Space Mono,monospace">NO SHADOW TRADES YET — EVERY NOISE MOMENTUM ENTRY WILL BE MIRRORED HERE</div>')
+        else:
+            def _pc(v):
+                if v is None:
+                    return '<span class="dim">—</span>'
+                return f'<span style="color:{WIN_CLR if v >= 0 else LOSS_CLR}">${v:+.2f}</span>'
+            body = ""
+            for r in sh["rows"]:
+                ret = r.get("return_pct")
+                ret_cell = (f'<span style="color:{WIN_CLR if ret >= 0 else LOSS_CLR}">{ret:+.1f}%</span>'
+                            if ret is not None else '<span class="dim">—</span>')
+                body += (f'<tr><td class="mono dim">{(r.get("entry_time") or "")[:16].replace("T", " ")}</td>'
+                         f'<td class="mono">{(r.get("option_type") or "—").upper()} {r.get("strike") or ""}</td>'
+                         f'<td class="mono dim">{r.get("expiry") or "—"}</td>'
+                         f'<td class="mono">{r.get("entry_price") if r.get("entry_price") is not None else "—"}</td>'
+                         f'<td class="mono">{r.get("exit_price") if r.get("exit_price") is not None else "—"}</td>'
+                         f'<td class="mono">{_pc(r.get("pnl_per_contract"))}</td><td class="mono">{ret_cell}</td>'
+                         f'<td class="mono">{_pc(r.get("futures_pnl"))}</td><td class="mono dim">{r.get("status")}</td></tr>')
+            heads = "".join(f"<th>{h}</th>" for h in ["ENTRY (UTC)", "OPTION", "EXPIRY", "BUY (ASK)", "SELL (BID)",
+                                                       "OPTION P&amp;L / CONTRACT", "RETURN", "FUTURES P&amp;L", "STATUS"])
+            wr = f'{sh["win_rate"]}%' if sh.get("win_rate") is not None else "—"
+            avg = f'{sh["avg_return_pct"]:+.1f}%' if sh.get("avg_return_pct") is not None else "—"
+            shadow_html = (f'<div style="margin-bottom:6px;color:var(--dim);font-size:.68rem;letter-spacing:1px;'
+                           f'font-family:Space Mono,monospace">CLOSED {sh["closed"]} · WIN {wr} · '
+                           f'TOTAL ${sh["total_pnl_per_contract"]:+.2f} PER CONTRACT · AVG RETURN {avg}</div>'
+                           f'<div class="table-wrap"><table><thead><tr>{heads}</tr></thead><tbody>{body}</tbody></table></div>')
+    except Exception as e:
+        shadow_html = f'<div style="color:var(--dim);font-size:.73rem;padding:16px 0">SHADOW UNAVAILABLE: {str(e)[:80]}</div>'
+
     now_str = datetime.utcnow().strftime("%Y.%m.%d  %H:%M:%S UTC")
 
     # Pre-compute conditional HTML blocks (can't use backslash escapes inside f-string {})
@@ -1489,6 +1533,10 @@ footer::before {{
 {by_strategy_html}
 <div style="margin:14px 0 6px;color:var(--dim);font-size:.68rem;letter-spacing:1px;font-family:'Space Mono',monospace">BY STRATEGY + SYMBOL</div>
 {breakdown_html}
+
+<!-- QQQ OPTIONS SHADOW -->
+<div class="section-label">QQQ OPTIONS SHADOW (RECORD ONLY)</div>
+{shadow_html}
 
 <!-- CHAT -->
 <div class="section-label">ASK HAYDEN</div>
