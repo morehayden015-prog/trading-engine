@@ -694,6 +694,59 @@ def _filter_breakdown(data: dict, strategy: str) -> dict:
     return {**data, "breakdown": rows, "by_strategy": by_strat, "totals": totals}
 
 
+def _shadow_chart_svg(rows: list) -> str:
+    """Cumulative P&L line chart: QQQ option (per contract) vs the matching futures trades."""
+    W, H, L, R, T, B = 1000, 260, 70, 20, 30, 40
+    frame = ('<div class="chart-wrap" style="padding:14px 16px;margin-bottom:14px;display:block">'
+             '<div style="display:flex;justify-content:space-between;font-family:Space Mono,monospace;'
+             'font-size:.62rem;letter-spacing:2px;color:var(--dim);margin-bottom:6px">'
+             '<span>CUMULATIVE P&amp;L BY TRADE</span><span>'
+             '<span style="color:#fff">━ QQQ OPTION (PER CONTRACT)</span> &nbsp; '
+             '<span style="color:#9E9E9E">┅ NQ FUTURES (PAPER)</span></span></div>{svg}</div>')
+    if not rows:
+        svg = (f'<svg viewBox="0 0 {W} {H}" style="width:100%;height:auto;display:block">'
+               f'<line x1="{L}" y1="{H/2}" x2="{W-R}" y2="{H/2}" stroke="rgba(255,255,255,0.25)" stroke-dasharray="4 6"/>'
+               f'<text x="{W/2}" y="{H/2-14}" text-anchor="middle" fill="#8C8C8C" font-family="Space Mono,monospace" '
+               f'font-size="13" letter-spacing="3">WAITING FOR THE FIRST SHADOW TRADE</text></svg>')
+        return frame.format(svg=svg)
+    opt, fut, a, b = [0.0], [0.0], 0.0, 0.0
+    for r in rows:
+        a += float(r.get("pnl_per_contract") or 0); b += float(r.get("futures_pnl") or 0)
+        opt.append(round(a, 2)); fut.append(round(b, 2))
+    lo, hi = min(opt + fut + [0.0]), max(opt + fut + [0.0])
+    if hi - lo < 1:
+        hi, lo = hi + 1, lo - 1
+    pad = (hi - lo) * 0.12; lo -= pad; hi += pad
+    n = len(opt) - 1
+    X = lambda i: L + (W - L - R) * (i / n if n else 0.5)
+    Y = lambda v: T + (H - T - B) * (1 - (v - lo) / (hi - lo))
+    pts = lambda vals: " ".join(f"{X(i):.1f},{Y(v):.1f}" for i, v in enumerate(vals))
+    grid = ""
+    for k in range(5):
+        v = lo + (hi - lo) * k / 4
+        grid += (f'<line x1="{L}" y1="{Y(v):.1f}" x2="{W-R}" y2="{Y(v):.1f}" stroke="rgba(255,255,255,0.06)"/>'
+                 f'<text x="{L-8}" y="{Y(v)+4:.1f}" text-anchor="end" fill="#8C8C8C" font-family="Space Mono,monospace" font-size="11">${v:,.0f}</text>')
+    zero = f'<line x1="{L}" y1="{Y(0):.1f}" x2="{W-R}" y2="{Y(0):.1f}" stroke="rgba(255,255,255,0.35)"/>'
+    step = max(1, n // 10)
+    xt = "".join(f'<text x="{X(i):.1f}" y="{H-B+18}" text-anchor="middle" fill="#8C8C8C" font-family="Space Mono,monospace" font-size="11">{i}</text>'
+                 for i in range(0, n + 1, step))
+    dots = "".join(
+        f'<circle cx="{X(i):.1f}" cy="{Y(v):.1f}" r="3.2" fill="{"#fff" if (opt[i]-opt[i-1]) >= 0 else "#000"}" '
+        f'stroke="#fff" stroke-width="1.2"><title>Trade {i}: option {opt[i]-opt[i-1]:+.2f} (total {v:+.2f}) | '
+        f'futures {fut[i]-fut[i-1]:+.2f} (total {fut[i]:+.2f})</title></circle>'
+        for i, v in enumerate(opt) if i > 0)
+    svg = (f'<svg viewBox="0 0 {W} {H}" style="width:100%;height:auto;display:block">'
+           f'<defs><filter id="lineglow"><feGaussianBlur stdDeviation="2.2" result="b"/>'
+           f'<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'
+           f'{grid}{zero}'
+           f'<polyline points="{pts(fut)}" fill="none" stroke="#9E9E9E" stroke-width="2" stroke-dasharray="6 5"/>'
+           f'<polyline points="{pts(opt)}" fill="none" stroke="#fff" stroke-width="2.4" filter="url(#lineglow)"/>'
+           f'{dots}{xt}'
+           f'<text x="{(L + W - R) / 2}" y="{H-4}" text-anchor="middle" fill="#6B6B6B" font-family="Space Mono,monospace" font-size="10" letter-spacing="2">TRADE #</text>'
+           f'</svg>')
+    return frame.format(svg=svg)
+
+
 @app.get("/login")
 async def login_form(request: Request):
     if not DASHBOARD_PASSCODE:
@@ -959,6 +1012,9 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
             shadow_html = ('<div style="color:var(--dim);font-size:.73rem;letter-spacing:2px;padding:16px 0;'
                            'font-family:Space Mono,monospace">NO SHADOW TRADES YET — EVERY NOISE MOMENTUM ENTRY WILL BE MIRRORED HERE</div>')
         else:
+            def _p2(v):
+                return "—" if v is None else f"{v:.2f}"
+
             def _pc(v):
                 if v is None:
                     return '<span class="dim">—</span>'
@@ -971,8 +1027,8 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
                 body += (f'<tr><td class="mono dim">{(r.get("entry_time") or "")[:16].replace("T", " ")}</td>'
                          f'<td class="mono">{(r.get("option_type") or "—").upper()} {r.get("strike") or ""}</td>'
                          f'<td class="mono dim">{r.get("expiry") or "—"}</td>'
-                         f'<td class="mono">{r.get("entry_price") if r.get("entry_price") is not None else "—"}</td>'
-                         f'<td class="mono">{r.get("exit_price") if r.get("exit_price") is not None else "—"}</td>'
+                         f'<td class="mono">{_p2(r.get("entry_price"))}</td>'
+                         f'<td class="mono">{_p2(r.get("exit_price"))}</td>'
                          f'<td class="mono">{_pc(r.get("pnl_per_contract"))}</td><td class="mono">{ret_cell}</td>'
                          f'<td class="mono">{_pc(r.get("futures_pnl"))}</td><td class="mono dim">{r.get("status")}</td></tr>')
             heads = "".join(f"<th>{h}</th>" for h in ["ENTRY (UTC)", "OPTION", "EXPIRY", "BUY (ASK)", "SELL (BID)",
@@ -985,6 +1041,11 @@ async def dashboard(request: Request, days: int = 7, strategy: str = ""):
                            f'<div class="table-wrap"><table><thead><tr>{heads}</tr></thead><tbody>{body}</tbody></table></div>')
     except Exception as e:
         shadow_html = f'<div style="color:var(--dim);font-size:.73rem;padding:16px 0">SHADOW UNAVAILABLE: {str(e)[:80]}</div>'
+
+    try:
+        shadow_html = _shadow_chart_svg(shadow_options.series()) + shadow_html
+    except Exception as e:
+        log.warning(f"shadow chart failed: {e}")
 
     now_str = datetime.utcnow().strftime("%Y.%m.%d  %H:%M:%S UTC")
 

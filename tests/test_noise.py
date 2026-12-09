@@ -277,3 +277,17 @@ def test_shadow_endpoint_and_dashboard_panel(bot):
     client.cookies.set(main.SESSION_COOKIE_NAME, ok.cookies[main.SESSION_COOKIE_NAME])
     page = client.get("/dashboard?days=0")
     assert page.status_code == 200 and "QQQ OPTIONS SHADOW" in page.text
+
+
+def test_shadow_chart_empty_and_with_trades(bot):
+    main, client, path, sent = bot
+    empty = main._shadow_chart_svg([])
+    assert "WAITING FOR THE FIRST SHADOW TRADE" in empty
+    rows = [{"pnl_per_contract": 120.0, "futures_pnl": 80.0}, {"pnl_per_contract": -90.0, "futures_pnl": -100.0},
+            {"pnl_per_contract": 250.0, "futures_pnl": 150.0}]
+    svg = main._shadow_chart_svg(rows)
+    assert svg.count("<polyline") == 2 and svg.count("<circle") == 3
+    assert "total +280.00" in svg and "total +130.00" in svg
+    ok = client.post("/login", data={"passcode": "pc-for-tests"})
+    client.cookies.set(main.SESSION_COOKIE_NAME, ok.cookies[main.SESSION_COOKIE_NAME])
+    assert "CUMULATIVE P&amp;L BY TRADE" in client.get("/dashboard").text

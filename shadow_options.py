@@ -206,3 +206,22 @@ def summary(limit: int = 50) -> dict:
         "avg_return_pct": round(sum(r["return_pct"] or 0 for r in closed) / n, 2) if n else None,
         "rows": rows,
     }
+
+
+def series() -> list[dict]:
+    """Closed shadow trades oldest-first, with the matching futures P&L, for the chart."""
+    try:
+        conn = _conn()
+        has_trades = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='paper_trades'").fetchone() is not None
+        sql = ("SELECT s.trade_id, s.entry_time, s.option_type, s.pnl_per_contract, p.pnl AS futures_pnl "
+               "FROM shadow_options s LEFT JOIN paper_trades p ON p.trade_id = s.trade_id "
+               "WHERE s.status='CLOSED' ORDER BY s.id") if has_trades else \
+              ("SELECT trade_id, entry_time, option_type, pnl_per_contract, NULL AS futures_pnl "
+               "FROM shadow_options WHERE status='CLOSED' ORDER BY id")
+        rows = [dict(r) for r in conn.execute(sql)]
+        conn.close()
+        return rows
+    except Exception as e:
+        log.warning(f"[shadow] series failed: {e}")
+        return []
