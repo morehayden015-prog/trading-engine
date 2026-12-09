@@ -1,0 +1,30 @@
+{
+  "name": "Your Name",
+  "phone": "SET IN PROFILE_JSON",
+  "email": "SET IN PROFILE_JSON",
+  "current_location": "Tampa, FL",
+  "relocating_to": "Midland/Odessa, TX (willing to relocate)",
+  "available_to_start": "Early January 2027",
+  "rotations": "Open to 14/14, 14/7, 21/7 rotations, nights, and all weather",
+  "past_jobs": [],
+  "education": "No high school diploma or GED yet",
+  "licenses": [
+    "Valid driver's license"
+  ],
+  "strengths": [
+    "Reliable",
+    "Physically fit",
+    "Safety-minded"
+  ],
+  "notes": "Will pass drug screen and physical. No oilfield experience yet; eager to learn and start as a floorhand or frac hand.",
+  "work_history": [
+    "Delivery Driver, Domino's Pizza, Tampa FL, 2024-present: time-sensitive delivery routes, customer service",
+    "Installer, Sign Solutions, Tampa FL, 2022-2023: installed signage with tools and ladders, outdoors in all weather, followed safety procedures",
+    "Groundman, JAWS Tree Service, Tampa FL, 2021-2022: tree removal and cleanup, safety around equipment, daily physical labor",
+    "Construction Laborer, Clear Lake Contracting, Michigan, 2021: site prep, material handling, hand tools",
+    "Sanitation & Production Worker, Achatz Pie Company, Michigan, 2020-2021: followed procedures, sanitation standards, fast-paced"
+  ],
+  "certifications": [
+    "ISSA Certified Personal Trainer (2023)"
+  ]
+}
