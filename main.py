@@ -29,6 +29,8 @@ from news_checker import is_news_blackout
 from scanner import start_scanner
 from noise_strategy import NOISE_CONFIG, STRATEGY_NAME
 import shadow_options
+import clips
+import clips_page
 # trade_monitor_agent_loop is the single owner of trade closing: it covers all
 # 8 traded symbols and handles BE-moves and partial TP1 exits. auto_labeler.py
 # used to duplicate that job for XAUUSD/ES/NQ/CL with different TP/SL logic and
@@ -404,6 +406,51 @@ async def health():
 async def shadow_options_endpoint():
     """QQQ options shadow results (record only), next to each futures trade's P&L."""
     return JSONResponse(await asyncio.to_thread(shadow_options.summary))
+
+
+# ── Vault Clips tracker (TikTok clipping side hustle; separate from trading) ──
+def _clips_authed(request: Request) -> bool:
+    token = request.headers.get("X-Admin-Token", "")
+    if ADMIN_SECRET and token and hmac.compare_digest(token.encode(), ADMIN_SECRET.encode()):
+        return True
+    return bool(DASHBOARD_PASSCODE) and _has_valid_session(request)
+
+
+@app.post("/clips/report")
+async def clips_report(request: Request):
+    """The clipping bot posts what it found. Needs a dashboard login or X-Admin-Token.
+    JSON-only, so a plain cross-site form can't post here with the session cookie."""
+    if not _clips_authed(request):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    if "application/json" not in request.headers.get("content-type", ""):
+        raise HTTPException(status_code=415, detail="Send JSON")
+    payload = await request.json()
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Expected a JSON object")
+    return JSONResponse(await asyncio.to_thread(clips.record_report, payload))
+
+
+@app.get("/clips/data")
+async def clips_data(request: Request):
+    if not _clips_authed(request):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    return JSONResponse(await asyncio.to_thread(clips.summary))
+
+
+@app.get("/clips")
+async def clips_dashboard(request: Request):
+    if not DASHBOARD_PASSCODE:
+        return _dashboard_disabled_response()
+    if not _has_valid_session(request):
+        return RedirectResponse(url="/login", status_code=303)
+    try:
+        data = await asyncio.to_thread(clips.summary)
+    except Exception as e:
+        log.warning(f"clips summary failed: {e}")
+        data = {"totals": {"posts_live": 0, "queued": 0, "views": 0, "submitted": 0, "est_earned": 0.0,
+                           "paid": 0.0, "followers": None, "last_report": None},
+                "clips": [], "snapshots": [], "log": [{"ts": None, "msg": f"Clips data unavailable: {str(e)[:80]}"}]}
+    return HTMLResponse(content=clips_page.render(data))
 
 
 @app.get("/trades")
@@ -1472,6 +1519,7 @@ footer::before {{
   <div class="header-right">
     <div class="clock">{now_str}</div>
     <div class="mode-badge">{MODE.upper()} MODE // PHASE {PHASE}</div>
+    <button class="refresh-btn" onclick="location.href='/clips'" title="Vault Clips tracker">▶ CLIPS</button>
     <button class="refresh-btn" onclick="location.reload()" title="Reload dashboard data">⟳ REFRESH</button>
   </div>
 </header>
