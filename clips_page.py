@@ -72,6 +72,8 @@ def render(data: dict) -> str:
 
     rows = []
     for cl in data["clips"]:
+        if cl.get("status") == "removed":
+            continue
         title = escape((cl.get("title") or cl["video_id"])[:70])
         link = f'<a href="{escape(cl["url"])}" target="_blank" rel="noopener">{title}</a>' if cl.get("url") else title
         status = escape((cl.get("status") or "—").upper())
@@ -91,7 +93,7 @@ def render(data: dict) -> str:
                        for e in data["log"]) or '<div class="empty">NO BOT ACTIVITY YET</div>'
 
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>VAULT CLIPS // SNUTS</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="60"><title>VAULT CLIPS // SNUTS</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syncopate:wght@700&family=Chakra+Petch:wght@400;600&family=Space+Mono&display=swap">
 <style>
 :root {{ --bg:#050505; --bg2:#0D0D0D; --border:#2E2E2E; --dim:#8C8C8C; --text:#E6E6E6; --chrome:#D9DCE1; }}
@@ -129,5 +131,5 @@ td a {{ color:var(--text); }} .camp {{ font-size:.66rem; color:var(--dim); margi
 <div class="section">TOTAL VIEWS OVER TIME</div><div class="panel">{_chart(data["snapshots"])}</div>
 <div class="section">CLIPS</div><div class="panel">{table}</div>
 <div class="section">BOT ACTIVITY</div><div class="panel">{log_html}</div>
-<div class="foot">LAST BOT CHECK-IN: {_fmt_ts(t["last_report"])} ET · ESTIMATES ONLY — CAMPAIGNS PAY AFTER REVIEW, $10 MINIMUM PER PLATFORM</div>
+<div class="foot">LAST BOT CHECK-IN: {_fmt_ts(t["last_report"])} ET · AUTO-REFRESHES EVERY MINUTE · ESTIMATES ONLY — CAMPAIGNS PAY AFTER REVIEW, $10 MINIMUM PER PLATFORM</div>
 </div></body></html>"""

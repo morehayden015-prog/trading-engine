@@ -127,6 +127,8 @@ def record_report(payload: dict) -> dict:
                         continue
                 elif f == "submitted":
                     v = 1 if v in (True, 1, "1", "true", "yes") else 0
+                    if v == 0:
+                        continue   # never flip a submitted clip back to "not submitted"
                 elif f in ("rate_per_1k", "paid"):
                     try:
                         v = float(v)
